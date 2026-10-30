@@ -31,6 +31,8 @@ signal healing_done(target, amount: int)    ## 完成了治疗
 signal cards_drawn(count: int)              ## 抽了牌
 ## [未连接] 施加buff通知。若已连接接收方，请删除此标记注释。
 signal buff_applied(target, buff: BuffData) ## 施加了 buff
+## 异步效果（如逆流选牌）完成通知，结算循环 await 此信号
+signal pending_effect_completed
 
 func _init():
 	card_database = CardDatabase.new()
@@ -352,7 +354,8 @@ func _resolve_flow_reversal(effect: Dictionary, source) -> Dictionary:
 	if ui_controller == null or card_system == null:
 		return {"success": false, "value": 0}
 	var cs = card_system
-	if cs.hand.is_empty():
+	if cs.hand.size() < 5:
+		pending_effect_completed.emit()
 		return {"success": false, "value": 0}
 	ui_controller.enter_card_select_mode(
 		"逆流：选择 5 张手牌回到牌库", 5, 5,
@@ -363,6 +366,7 @@ func _resolve_flow_reversal(effect: Dictionary, source) -> Dictionary:
 
 func _flow_step_hand_to_draw(selected: Array, cs: CardSystem) -> void:
 	if selected.is_empty():
+		pending_effect_completed.emit()
 		return  # 取消：效果作废
 	for card in selected:
 		cs.move_hand_to_draw_pile(card, true)
@@ -375,6 +379,7 @@ func _flow_step_hand_to_draw(selected: Array, cs: CardSystem) -> void:
 			cs.card_drawn.emit(card)
 		cs.hand_changed.emit(cs.hand)
 		cs._emit_deck_count()
+		pending_effect_completed.emit()
 	elif draw_pile.size() > 3:
 		ui_controller.enter_card_select_mode(
 			"逆流：从牌库选择至多 3 张回手", 1, 3,
@@ -386,6 +391,7 @@ func _flow_step_hand_to_draw(selected: Array, cs: CardSystem) -> void:
 						cs.card_drawn.emit(card)
 				cs.hand_changed.emit(cs.hand)
 				cs._emit_deck_count()
+				pending_effect_completed.emit()
 		)
 
 ## 杀意：根据敌人意图条件造成不同伤害

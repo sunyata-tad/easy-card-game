@@ -794,7 +794,12 @@ func _resolve_all_plays() -> void:
 		if ui_controller:
 			await ui_controller.show_resolve_animation(card, source is PlayerManager, _get_effect_sources(card, source, target), play.slot_index, play.get("enemy_index", -1))
 		# 执行效果
-		effect_resolver.resolve_effects(card.effects, source, target)
+		var results = effect_resolver.resolve_effects(card.effects, source, target)
+		# 异步效果（如逆流选牌）需要等待玩家完成选择
+		for r in results:
+			if r is Dictionary and r.get("pending", false):
+				await effect_resolver.pending_effect_completed
+				break
 		# 打出的牌回牌库
 		if source is PlayerManager:
 			card_system.play_card(card, target)
