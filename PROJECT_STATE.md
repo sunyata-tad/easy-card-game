@@ -411,7 +411,7 @@ action type：attack / defend / buff / debuff，均带 intent_text / intent_icon
 ### 6.4 标签（data/tags.json）
 - 分类：type / keyword / archetype / rarity
 - 标签属性：Exhaust / Retain / Innate / Ethereal / Unplayable 等（priority / conflicts）
-- 卡牌支持：has_tag（含 treated_as）/ has_any_tag / has_all_tags / get_all_tags
+- 卡牌支持：has_tag（含 treated_as）/ has_any_tag / has_all_tags
 
 ### 6.5 地图（data/maps/test_map.json）
 - regions（区域归属）/ locations（8 方向 connections + interactables）/ interactables（state 状态机）
