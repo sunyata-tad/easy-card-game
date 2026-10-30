@@ -35,7 +35,7 @@ signal buff_applied(target, buff: BuffData) ## 施加了 buff
 signal pending_effect_completed
 
 func _init():
-	card_database = CardDatabase.new()
+	card_database = GameData.card_database
 	_register_default_handlers()
 
 ## ========== 注册表管理 ==========

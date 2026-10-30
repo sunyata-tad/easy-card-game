@@ -36,8 +36,8 @@ func _initialize_systems() -> void:
 	enemy_system = EnemySystem.new()
 	player_manager = PlayerManager.new(rules.initial_max_hp)
 	effect_resolver = EffectResolver.new()
-	card_database = CardDatabase.new()
-	enemy_database = EnemyDatabase.new()
+	card_database = GameData.card_database
+	enemy_database = GameData.enemy_database
 
 func _connect_signals() -> void:
 	state_machine.state_enter.connect(_on_state_enter)
@@ -333,7 +333,7 @@ func confirm_player_plays(slot_plays: Array = []) -> void:
 
 ## B4: 获取敌人卡组（basic卡组或自定义）
 func _get_enemy_deck(_enemy: EnemyUnit) -> Array:
-	var db = CardDatabase.new()
+	var db = GameData.card_database
 	return db.create_deck([
 		{"card_id": "斩击", "count": 2},
 		{"card_id": "格挡", "count": 2},

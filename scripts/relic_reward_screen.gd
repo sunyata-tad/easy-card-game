@@ -47,7 +47,7 @@ func get_choices() -> Array:
 const CROWN_ID := "placeholder_crown"
 
 func _roll_choices() -> Array:
-	var relic_db := RelicDatabase.new()
+	var relic_db := GameData.relic_database
 	var owned: Array = GameData.get_relic_ids() if GameData else []
 	# 真实遗物池：非头环 + 不可重复 + 未拥有
 	var real_pool: Array = []

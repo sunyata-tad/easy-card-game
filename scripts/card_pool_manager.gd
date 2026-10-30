@@ -67,7 +67,7 @@ func initialize_with_starter_cards() -> void:
 	card_pool_changed.emit()
 
 func unlock_all_cards() -> void:
-	var card_db = CardDatabase.new()
+	var card_db = GameData.card_database
 	var all_ids = card_db.get_all_card_ids()
 	all_ids.erase("_模板_卡牌名")
 	all_ids.erase("模板示例")

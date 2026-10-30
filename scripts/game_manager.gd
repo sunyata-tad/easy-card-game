@@ -128,7 +128,7 @@ func go_to_test_map() -> void:
 	GameData.initialize_new_run()
 	GameData.player_strength = 5
 	GameData.player_dexterity = 5
-	var card_db = CardDatabase.new()
+	var card_db = GameData.card_database
 	GameData.player_deck = card_db.create_deck([
 		{"card_id": "热寂", "count": 3},
 		{"card_id": "生死轮转", "count": 2},

@@ -75,7 +75,7 @@ const RARITY_COLORS = {
 }
 
 func _ready():
-	card_database = CardDatabase.new()
+	card_database = GameData.card_database
 	var dm_script = load("res://scripts/deck_manager.gd")
 	deck_manager = dm_script.new()
 	add_child(deck_manager)
@@ -707,7 +707,7 @@ func _on_back():
 
 ## 把当前编辑的卡组写回 GameData.player_deck（供战斗前→战斗使用）
 func _apply_deck_to_battle():
-	var card_db = CardDatabase.new()
+	var card_db = GameData.card_database
 	var deck_list: Array = []
 	var card_ids = current_deck_cards.keys()
 	_sort_card_ids(card_ids)

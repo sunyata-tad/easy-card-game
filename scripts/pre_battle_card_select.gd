@@ -2,7 +2,7 @@
 ## 流程：地图请求战斗 → 本场景 → 编辑卡组/直接出战 → 进入战斗
 extends Control
 
-var _card_db: CardDatabase = CardDatabase.new()
+var _card_db: CardDatabase = GameData.card_database
 var _pending_enemies: Array = []     ## 待战斗的敌人列表
 var _test_mode: bool = false
 var _deck_cards: Array = []          ## 当前卡组卡牌

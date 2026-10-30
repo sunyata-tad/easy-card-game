@@ -180,7 +180,7 @@ func apply_game_data(data: Dictionary) -> void:
 	var deck_data = game_data.get("player_deck", [])
 	GameData.player_deck.clear()
 	
-	var card_db := CardDatabase.new()
+	var card_db := GameData.card_database
 	for card_info in deck_data:
 		var card_id = card_info.get("id", "")
 		var card = card_db.get_card(card_id)
@@ -203,7 +203,7 @@ func apply_game_data(data: Dictionary) -> void:
 	
 	# 恢复遗物（每个独立实例；重复 id 保留为多个）
 	GameData.relics.clear()
-	var relic_db := RelicDatabase.new()
+	var relic_db := GameData.relic_database
 	for rid in game_data.get("relics", []):
 		var relic = relic_db.get_relic(rid)
 		if relic:

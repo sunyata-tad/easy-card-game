@@ -53,7 +53,7 @@ func delete_deck(deck_name: String) -> bool:
 
 func validate_deck(cards: Array) -> Dictionary:
 	var total := 0
-	var card_db = CardDatabase.new()
+	var card_db = GameData.card_database
 	for entry in cards:
 		var count = entry.get("count", 0)
 		var card_id = entry.get("card_id", "")

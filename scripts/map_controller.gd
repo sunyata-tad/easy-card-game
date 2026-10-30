@@ -85,7 +85,7 @@ func _init_test_map() -> bool:
 	map_state.initialize("test", "layer_0")
 	map_state.current_map_id = "test"
 	
-	var enemy_db = EnemyDatabase.new()
+	var enemy_db = GameData.enemy_database
 	
 	# Layer 0: 营地
 	_endless_nodes["layer_0"] = {
@@ -299,7 +299,7 @@ func _generate_layer_node(layer: int) -> void:
 	
 	match layer_type:
 		EndlessLayerType.BOSS:
-			var enemy_db = EnemyDatabase.new()
+			var enemy_db = GameData.enemy_database
 			var enemy_ids: Array = _select_boss_enemies(layer, enemy_db)
 			var list: Array = []
 			node_data["description"] = "前方传来一阵强大的压迫感——Boss正在等待着你！"
@@ -315,7 +315,7 @@ func _generate_layer_node(layer: int) -> void:
 			node_data["interactables"] = list
 		
 		EndlessLayerType.NORMAL:
-			var enemy_db = EnemyDatabase.new()
+			var enemy_db = GameData.enemy_database
 			var enemy_id: String = _select_normal_enemy(layer, enemy_db)
 			var enemy_data = enemy_db.get_enemy(enemy_id)
 			var ename = enemy_data.name if enemy_data else enemy_id
@@ -344,7 +344,7 @@ func _generate_layer_node(layer: int) -> void:
 			map_state.interactable_states["%s:%s" % [layer_id, iid]] = "opened" if already_cleared else "closed"
 		
 		EndlessLayerType.ELITE:
-			var enemy_db = EnemyDatabase.new()
+			var enemy_db = GameData.enemy_database
 			var enemy_ids: Array = _select_elite_enemies(layer, enemy_db)
 			var list: Array = []
 			node_data["description"] = "空气中弥漫着危险的气息……一群精英敌人出现了！"

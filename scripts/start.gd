@@ -144,7 +144,7 @@ func _load_player_deck():
 	var deck_data = dm.load_deck(names[0])
 	if deck_data.is_empty():
 		return
-	var card_db = CardDatabase.new()
+	var card_db = GameData.card_database
 	var cards = deck_data.get("cards", [])
 	if cards.is_empty():
 		return

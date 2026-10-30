@@ -823,7 +823,7 @@ func _on_battle_request_internal(enemy_id: String):
 	if enemy_id.is_empty():
 		return
 	
-	var enemy_db = EnemyDatabase.new()
+	var enemy_db = GameData.enemy_database
 	var enemy = enemy_db.get_enemy(enemy_id)
 	if enemy:
 		SaveManager.save_before_battle(enemy_id, map_controller.map_state.current_map_id)
@@ -834,7 +834,7 @@ func _start_group_battle(enemy_ids: Array, layer: int) -> void:
 	if enemy_ids.is_empty():
 		return
 	
-	var enemy_db = EnemyDatabase.new()
+	var enemy_db = GameData.enemy_database
 	var enemies: Array = []
 	for eid in enemy_ids:
 		var enemy = enemy_db.get_enemy(eid)
