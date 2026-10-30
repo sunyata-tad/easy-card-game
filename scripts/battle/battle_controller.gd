@@ -858,6 +858,49 @@ func _get_effect_sources(card: CardData, source, target) -> Array:
 		sources.append_array(tgt_bm.get_source_annotations(has_damage, has_block, false))
 	return sources
 
+
+## ===== DEBUG 工具：动态添加/删除敌人测试位置分布算法 =====
+
+func _debug_add_enemy() -> void:
+	var all_ids = enemy_database.get_all_enemy_ids()
+	if all_ids.is_empty():
+		return
+	var existing_names = []
+	for e in enemy_system.enemies:
+		existing_names.append(e.get_name())
+	var picked: String = ""
+	for eid in all_ids:
+		if not eid in existing_names:
+			picked = eid
+			break
+	if picked == "":
+		picked = all_ids[randi() % all_ids.size()]
+	var ed = enemy_database.get_enemy(picked)
+	enemy_system.add_enemy(ed)
+	if ui_controller:
+		ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
+		ui_controller._debug_update_label()
+
+func _debug_remove_enemy() -> void:
+	var alive = enemy_system.get_alive_enemies()
+	if alive.size() <= 1:
+		return
+	var last = alive[alive.size() - 1]
+	enemy_system.remove_enemy(last)
+	if ui_controller:
+		ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
+		ui_controller._debug_update_label()
+
+func _debug_reset_enemies() -> void:
+	var alive = enemy_system.get_alive_enemies()
+	if alive.size() <= 1:
+		return
+	while enemy_system.enemies.size() > 1:
+		enemy_system.enemies.pop_back()
+	if ui_controller:
+		ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
+		ui_controller._debug_update_label()
+
 func _get_buff_manager(unit) -> BuffManager:
 	if unit is PlayerManager: return unit.buff_manager
 	if unit is EnemyUnit: return unit.buff_manager

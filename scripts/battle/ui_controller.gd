@@ -103,6 +103,7 @@ func _init(root: Control):
 
 
 	_setup_hand_scroll()
+	_setup_debug_panel()
 
 ## 创建状态显示标签（用于浮动提示文字）
 func _setup_state_display() -> void:
@@ -1825,3 +1826,87 @@ func _create_energy_dot(state: String) -> Control:
 ## 更新槽位/速度显示（常态不显示，仅详细信息框使用）
 func update_slots_display(slots: int, speeds: Array) -> void:
 	pass
+
+## ===== DEBUG 面板：角色分布算法测试工具 =====
+var _debug_panel: PanelContainer = null
+var _debug_label: Label = null
+
+func _setup_debug_panel() -> void:
+	var layer = CanvasLayer.new()
+	layer.layer = 100
+	root_node.add_child(layer)
+
+	_debug_panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.05, 0.1, 0.88)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(8)
+	style.border_color = Color(0.5, 0.5, 0.65, 0.8)
+	style.border_width_top = 1
+	style.border_width_bottom = 1
+	style.border_width_left = 1
+	style.border_width_right = 1
+	_debug_panel.add_theme_stylebox_override("panel", style)
+	_debug_panel.position = Vector2(10, 50)
+	_debug_panel.size = Vector2(180, 0)
+	layer.add_child(_debug_panel)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	_debug_panel.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "DEBUG 角色分布"
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color(1, 0.9, 0.5))
+	vbox.add_child(title)
+
+	_debug_label = Label.new()
+	_debug_label.add_theme_font_size_override("font_size", 12)
+	_debug_label.add_theme_color_override("font_color", Color(0.88, 0.88, 0.92))
+	vbox.add_child(_debug_label)
+
+	var btn_add = Button.new()
+	btn_add.text = "+1 敌人"
+	btn_add.add_theme_font_size_override("font_size", 12)
+	btn_add.pressed.connect(_on_debug_add)
+	vbox.add_child(btn_add)
+
+	var btn_remove = Button.new()
+	btn_remove.text = "-1 敌人"
+	btn_remove.add_theme_font_size_override("font_size", 12)
+	btn_remove.pressed.connect(_on_debug_remove)
+	vbox.add_child(btn_remove)
+
+	var btn_reset = Button.new()
+	btn_reset.text = "重置"
+	btn_reset.add_theme_font_size_override("font_size", 12)
+	btn_reset.pressed.connect(_on_debug_reset)
+	vbox.add_child(btn_reset)
+
+	_debug_update_label()
+
+func _get_bc() -> Object:
+	return root_node.get("battle_controller")
+
+func _on_debug_add() -> void:
+	var bc = _get_bc()
+	if bc and bc.has_method("_debug_add_enemy"):
+		bc._debug_add_enemy()
+
+func _on_debug_remove() -> void:
+	var bc = _get_bc()
+	if bc and bc.has_method("_debug_remove_enemy"):
+		bc._debug_remove_enemy()
+
+func _on_debug_reset() -> void:
+	var bc = _get_bc()
+	if bc and bc.has_method("_debug_reset_enemies"):
+		bc._debug_reset_enemies()
+
+func _debug_update_label() -> void:
+	if _debug_label == null:
+		return
+	var n = current_enemy_nodes.size()
+	var dist = _distribute_to_columns(n)
+	_debug_label.text = "敌人: %d\n分布: %s" % [n, str(dist)]
