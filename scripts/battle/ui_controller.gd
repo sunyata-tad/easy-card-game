@@ -17,6 +17,7 @@ var battle_controller = null              ## 战斗控制器引用（由 setup_b
 var screen_shake: Node = null             ## 屏幕震动器（由 battle.gd 注入）
 var _player_flash_tween: Tween = null     ## 玩家受击闪红 tween（防止叠加）
 var _player_slot: Control = null          ## 玩家 ActorSlot 实例
+var _friend_nodes: Array = []             ## 友方角色节点（debug/召唤）
 
 ## B4: 骰子UI（玩家）
 var _dice_bar: HBoxContainer = null        ## 玩家骰子栏
@@ -445,6 +446,7 @@ func _on_card_play_requested(card: CardData) -> void:
 
 func update_enemy_display(enemies: Array) -> void:
 	_clear_enemies()
+	_debug_log_event("update_enemy_display 调用: 敌人数=%d" % enemies.size())
 	
 	# 立即释放旧节点（用 free 而非 queue_free，避免同帧内 get_child 获取到即将释放的节点）
 	for child in enemy_container.get_children():
@@ -482,10 +484,62 @@ func update_enemy_display(enemies: Array) -> void:
 				cols[c].add_child(enemy_node)
 				current_enemy_nodes[enemy] = enemy_node
 			enemy_idx += 1
-	
+
 	if current_target_index >= enemies.size():
 		current_target_index = 0
 
+
+## 友方角色分布：将玩家+友方角色用蜂窝算法排列在 player_area
+func update_friend_display(friends: Array) -> void:
+	# 清除 player_area 旧节点（保留 _player_slot 引用但需重建）
+	for child in player_area.get_children():
+		child.free()
+	for fn in _friend_nodes:
+		if is_instance_valid(fn):
+			fn.queue_free()
+	_friend_nodes.clear()
+	# 总角色数 = 玩家1 + 友方N
+	var total := 1 + friends.size()
+	var col_counts := _distribute_to_columns(total)
+	var col_sep := 36
+	var cols: Array = []
+	for c in col_counts.size():
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", col_sep)
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
+			var spacer := Control.new()
+			spacer.custom_minimum_size = Vector2(0, 54)
+			col.add_child(spacer)
+		player_area.add_child(col)
+		cols.append(col)
+	# 第一个角色是玩家，其余是友方
+	var all_nodes: Array = []
+	# 重建 _player_slot
+	if player_manager and actor_slot_scene:
+		_player_slot = actor_slot_scene.instantiate() as Control
+		_player_slot.setup(player_manager, true)
+		_player_slot.actor_clicked.connect(_on_actor_clicked)
+		_player_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_player_slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		all_nodes.append(_player_slot)
+	# 创建友方节点
+	for friend in friends:
+		var node = actor_slot_scene.instantiate() as Control
+		node.setup(friend, false)
+		node.actor_clicked.connect(_on_actor_clicked)
+		node.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		node.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_friend_nodes.append(node)
+		all_nodes.append(node)
+	# 按列角色数填入
+	var idx := 0
+	for c in col_counts.size():
+		for _i in col_counts[c]:
+			if idx >= all_nodes.size():
+				break
+			cols[c].add_child(all_nodes[idx])
+			idx += 1
 
 ## 蜂窝式分布算法：根据角色数 N 计算每列角色数。
 ## cols=ceil(√N)（最多3列，超出增加每列角色数），base=N//cols，extra=N%cols 对称分配。
@@ -1835,6 +1889,15 @@ func update_slots_display(slots: int, speeds: Array) -> void:
 ## ===== DEBUG 面板：角色分布算法测试工具 =====
 var _debug_panel: PanelContainer = null
 var _debug_label: Label = null
+var _debug_log_label: Label = null
+var _debug_logs: Array = []
+
+func _debug_log_event(msg: String) -> void:
+	_debug_logs.append(msg)
+	if _debug_logs.size() > 8:
+		_debug_logs.pop_front()
+	if _debug_log_label:
+		_debug_log_label.text = "\n".join(_debug_logs)
 
 func _setup_debug_panel() -> void:
 	var layer = CanvasLayer.new()
@@ -1884,10 +1947,41 @@ func _setup_debug_panel() -> void:
 	vbox.add_child(btn_remove)
 
 	var btn_reset = Button.new()
-	btn_reset.text = "重置"
+	btn_reset.text = "重置敌人"
 	btn_reset.add_theme_font_size_override("font_size", 12)
 	btn_reset.pressed.connect(_on_debug_reset)
 	vbox.add_child(btn_reset)
+
+	var sep1 = HSeparator.new()
+	vbox.add_child(sep1)
+
+	var btn_add_friend = Button.new()
+	btn_add_friend.text = "+1 友方"
+	btn_add_friend.add_theme_font_size_override("font_size", 12)
+	btn_add_friend.pressed.connect(_on_debug_add_friend)
+	vbox.add_child(btn_add_friend)
+
+	var btn_remove_friend = Button.new()
+	btn_remove_friend.text = "-1 友方"
+	btn_remove_friend.add_theme_font_size_override("font_size", 12)
+	btn_remove_friend.pressed.connect(_on_debug_remove_friend)
+	vbox.add_child(btn_remove_friend)
+
+	var sep2 = HSeparator.new()
+	vbox.add_child(sep2)
+
+	var log_title = Label.new()
+	log_title.text = "事件日志:"
+	log_title.add_theme_font_size_override("font_size", 11)
+	log_title.add_theme_color_override("font_color", Color(0.6, 0.8, 0.6))
+	vbox.add_child(log_title)
+
+	_debug_log_label = Label.new()
+	_debug_log_label.add_theme_font_size_override("font_size", 10)
+	_debug_log_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+	_debug_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_debug_log_label.custom_minimum_size = Vector2(160, 0)
+	vbox.add_child(_debug_log_label)
 
 	_debug_update_label()
 
@@ -1909,9 +2003,21 @@ func _on_debug_reset() -> void:
 	if bc and bc.has_method("_debug_reset_enemies"):
 		bc._debug_reset_enemies()
 
+func _on_debug_add_friend() -> void:
+	var bc = _get_bc()
+	if bc and bc.has_method("_debug_add_friend"):
+		bc._debug_add_friend()
+
+func _on_debug_remove_friend() -> void:
+	var bc = _get_bc()
+	if bc and bc.has_method("_debug_remove_friend"):
+		bc._debug_remove_friend()
+
 func _debug_update_label() -> void:
 	if _debug_label == null:
 		return
-	var n = current_enemy_nodes.size()
-	var dist = _distribute_to_columns(n)
-	_debug_label.text = "敌人: %d\n分布: %s" % [n, str(dist)]
+	var n_enemy = current_enemy_nodes.size()
+	var n_friend = _friend_nodes.size()
+	var dist_e = _distribute_to_columns(n_enemy)
+	var dist_p = _distribute_to_columns(1 + n_friend)
+	_debug_label.text = "敌人: %d 分布: %s\n友方: %d(含玩家) 分布: %s" % [n_enemy, str(dist_e), 1 + n_friend, str(dist_p)]

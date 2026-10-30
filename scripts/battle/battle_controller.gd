@@ -242,6 +242,7 @@ func _on_enemy_select_phase() -> void:
 	# 检查是否有新敌人加入（召唤等），如有则重新排列位置
 	var alive_enemies := enemy_system.get_alive_enemies()
 	if ui_controller and ui_controller.current_enemy_nodes.size() != alive_enemies.size():
+		ui_controller._debug_log_event("回合开始: 敌人数变化 %d→%d, 重新排列" % [ui_controller.current_enemy_nodes.size(), alive_enemies.size()])
 		ui_controller.update_enemy_display(alive_enemies)
 	_pending_plays.clear()
 	for enemy_idx in enemy_system.enemies.size():
@@ -899,6 +900,34 @@ func _debug_reset_enemies() -> void:
 		enemy_system.enemies.pop_back()
 	if ui_controller:
 		ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
+		ui_controller._debug_update_label()
+
+## DEBUG 友方角色管理
+var _debug_friends: Array = []
+
+func _debug_add_friend() -> void:
+	var all_ids = enemy_database.get_all_enemy_ids()
+	if all_ids.is_empty():
+		return
+	var picked = all_ids[randi() % all_ids.size()]
+	var ed = enemy_database.get_enemy(picked)
+	_debug_friends.append(ed)
+	if ui_controller:
+		var friend_units: Array = []
+		for fd in _debug_friends:
+			friend_units.append(EnemyUnit.new(fd))
+		ui_controller.update_friend_display(friend_units)
+		ui_controller._debug_update_label()
+
+func _debug_remove_friend() -> void:
+	if _debug_friends.is_empty():
+		return
+	_debug_friends.pop_back()
+	if ui_controller:
+		var friend_units: Array = []
+		for fd in _debug_friends:
+			friend_units.append(EnemyUnit.new(fd))
+		ui_controller.update_friend_display(friend_units)
 		ui_controller._debug_update_label()
 
 func _get_buff_manager(unit) -> BuffManager:
