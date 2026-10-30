@@ -1078,27 +1078,31 @@ func _on_root_input_close_detail(event: InputEvent) -> void:
 ## 关闭详细信息框：side 为空则关闭两侧，否则只关指定侧。
 ## immediate=true 时立即 free（用于点击角色替换旧窗口，避免动画期间多窗口并存）；
 ## immediate=false 时滑出动画（用于点击空白关闭）。
+## 无论哪种模式，都清理该 side 所有孤儿 panel（meta 标记），防止快速连续点击积累。
 func _close_detail_panel(side: String = "", immediate: bool = false) -> void:
 	var sides: Array = [side] if side != "" else ["player", "enemy"]
 	for s in sides:
 		var panel = _detail_panels.get(s)
-		if panel == null or not is_instance_valid(panel):
+		if panel != null and is_instance_valid(panel):
+			var tw = _detail_tweens.get(s)
+			if tw and tw.is_valid():
+				tw.kill()
+			if immediate:
+				panel.queue_free()
+			else:
+				var vp = root_node.get_viewport_rect().size
+				var slide_x: float = -panel.size.x - 20.0 if s == "player" else vp.x + 20.0
+				var close_tw = panel.create_tween()
+				close_tw.tween_property(panel, "global_position:x", slide_x, 0.3) \
+					.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
+				close_tw.tween_callback(panel.queue_free)
+				_detail_tweens[s] = close_tw
 			_detail_panels[s] = null
-			continue
-		var tw = _detail_tweens.get(s)
-		if tw and tw.is_valid():
-			tw.kill()
-		if immediate:
-			panel.queue_free()
-		else:
-			var vp = root_node.get_viewport_rect().size
-			var slide_x: float = -panel.size.x - 20.0 if s == "player" else vp.x + 20.0
-			var close_tw = panel.create_tween()
-			close_tw.tween_property(panel, "global_position:x", slide_x, 0.3) \
-				.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
-			close_tw.tween_callback(panel.queue_free)
-			_detail_tweens[s] = close_tw
-		_detail_panels[s] = null
+		# 清理该 side 所有孤儿 panel（之前滑出动画未完成遗留的）
+		for child in root_node.get_children():
+			if child is PanelContainer and child.has_meta("detail_side") and child.get_meta("detail_side") == s:
+				if not child.is_queued_for_deletion():
+					child.queue_free()
 
 ## 构建半透明可滚动的详细信息框，返回面板（内容容器为 Scroll/VBox）
 func _build_detail_panel() -> PanelContainer:
@@ -1248,6 +1252,7 @@ func _open_actor_detail(actor, node: Control, is_player: bool) -> void:
 	if actor == null:
 		return
 	var panel = _build_detail_panel()
+	panel.set_meta("detail_side", side)
 	root_node.add_child(panel)
 	_detail_panels[side] = panel
 	var content: VBoxContainer = panel.get_node("Scroll/VBox")

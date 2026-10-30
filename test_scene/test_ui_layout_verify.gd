@@ -193,6 +193,32 @@ func _verify() -> void:
 				alive_enemy_panels += 1
 		_check(alive_enemy_panels == 1, "重复点击后enemy侧仅1个存活panel")
 		ui._close_detail_panel()
+		# 8g. 同侧多角色连续切换 A→B→A→B：每次仅1个未标记删除的panel存活
+		_log("\n--- 同侧多角色连续切换 ---")
+		var sequence = [0, 1, 0, 1, 0, 1]
+		var all_ok := true
+		for step_i in sequence:
+			ui._open_actor_detail(enemies[step_i], enemy_nodes[step_i], false)
+			# 统计 root_node 子节点中未标记删除的 PanelContainer 数量
+			var alive_count := 0
+			for child in ui.root_node.get_children():
+				if child is PanelContainer and not child.is_queued_for_deletion():
+					alive_count += 1
+			if alive_count != 1:
+				_log("  步骤%d 点击敌人%d: 存活panel数=%d (期望1)" % [step_i, step_i, alive_count])
+				all_ok = false
+		_check(all_ok, "连续切换A→B→A→B→A→B: 每次仅1个未删除panel存活")
+		# 8h. 同时打开两侧再连续切换同侧：异侧不受影响
+		ui._close_detail_panel()
+		ui._open_actor_detail(pm, pslot, true)
+		var player_panel = ui._detail_panels["player"]
+		ui._open_actor_detail(enemies[0], enemy_nodes[0], false)
+		ui._open_actor_detail(enemies[1], enemy_nodes[1], false)
+		ui._open_actor_detail(enemies[0], enemy_nodes[0], false)
+		_check(ui._detail_panels["player"] == player_panel, "连续切换enemy侧时player侧panel不变")
+		_check(is_instance_valid(player_panel), "player侧panel仍有效")
+		_check(not player_panel.is_queued_for_deletion(), "player侧panel未标记删除")
+		ui._close_detail_panel()
 	else:
 		_log("跳过: 敌人不足或玩家槽位空")
 
