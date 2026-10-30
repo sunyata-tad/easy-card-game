@@ -1075,8 +1075,10 @@ func _on_root_input_close_detail(event: InputEvent) -> void:
 		_close_detail_panel()
 		deactivate_dice_and_hide_hand()
 
-## 关闭详细信息框：side 为空则关闭两侧，否则只关指定侧（同侧至多1个，点击新角色关旧同侧）
-func _close_detail_panel(side: String = "") -> void:
+## 关闭详细信息框：side 为空则关闭两侧，否则只关指定侧。
+## immediate=true 时立即 free（用于点击角色替换旧窗口，避免动画期间多窗口并存）；
+## immediate=false 时滑出动画（用于点击空白关闭）。
+func _close_detail_panel(side: String = "", immediate: bool = false) -> void:
 	var sides: Array = [side] if side != "" else ["player", "enemy"]
 	for s in sides:
 		var panel = _detail_panels.get(s)
@@ -1086,13 +1088,16 @@ func _close_detail_panel(side: String = "") -> void:
 		var tw = _detail_tweens.get(s)
 		if tw and tw.is_valid():
 			tw.kill()
-		var vp = root_node.get_viewport_rect().size
-		var slide_x: float = -panel.size.x - 20.0 if s == "player" else vp.x + 20.0
-		var close_tw = panel.create_tween()
-		close_tw.tween_property(panel, "global_position:x", slide_x, 0.3) \
-			.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
-		close_tw.tween_callback(panel.queue_free)
-		_detail_tweens[s] = close_tw
+		if immediate:
+			panel.queue_free()
+		else:
+			var vp = root_node.get_viewport_rect().size
+			var slide_x: float = -panel.size.x - 20.0 if s == "player" else vp.x + 20.0
+			var close_tw = panel.create_tween()
+			close_tw.tween_property(panel, "global_position:x", slide_x, 0.3) \
+				.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
+			close_tw.tween_callback(panel.queue_free)
+			_detail_tweens[s] = close_tw
 		_detail_panels[s] = null
 
 ## 构建半透明可滚动的详细信息框，返回面板（内容容器为 Scroll/VBox）
@@ -1238,8 +1243,8 @@ func _position_detail_panel(panel: PanelContainer, side: String) -> void:
 
 func _open_actor_detail(actor, node: Control, is_player: bool) -> void:
 	var side: String = "player" if is_player else "enemy"
-	# 同侧至多1个：点击新角色先关闭同侧旧窗口（不同侧保留）
-	_close_detail_panel(side)
+	# 同侧至多1个：点击新角色立即关闭同侧旧窗口（不同侧保留），避免动画期间多窗口并存
+	_close_detail_panel(side, true)
 	if actor == null:
 		return
 	var panel = _build_detail_panel()

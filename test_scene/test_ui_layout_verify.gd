@@ -177,6 +177,22 @@ func _verify() -> void:
 		ui._close_detail_panel()
 		_check(ui._detail_panels["player"] == null, "关闭全部: player侧空")
 		_check(ui._detail_panels["enemy"] == null, "关闭全部: enemy侧空")
+		# 8f. 重复点击同一角色：旧窗口立即free，不出现多窗口并存
+		ui._open_actor_detail(enemies[0], enemy_nodes[0], false)
+		var panel_a = ui._detail_panels["enemy"]
+		_check(panel_a != null, "重复点击-第1次: enemy侧非空")
+		ui._open_actor_detail(enemies[0], enemy_nodes[0], false)
+		var panel_b = ui._detail_panels["enemy"]
+		_check(panel_b != null, "重复点击-第2次: enemy侧非空")
+		_check(panel_b != panel_a, "重复点击-第2次: 新panel实例")
+		_check(panel_a.is_queued_for_deletion(), "重复点击-第1次旧panel已标记free")
+		# 屏幕上 enemy 侧只有一个有效 panel
+		var alive_enemy_panels := 0
+		for child in ui.root_node.get_children():
+			if child is PanelContainer and child == panel_b:
+				alive_enemy_panels += 1
+		_check(alive_enemy_panels == 1, "重复点击后enemy侧仅1个存活panel")
+		ui._close_detail_panel()
 	else:
 		_log("跳过: 敌人不足或玩家槽位空")
 
