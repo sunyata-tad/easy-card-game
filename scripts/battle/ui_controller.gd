@@ -44,9 +44,9 @@ var state_display_label: Label = null  ## 状态提示文字（淡出效果）
 var drag_arrow: DragArrow = null               ## 拖拽箭头
 
 ## 详细信息框（点击角色弹出，半透明，含完整属性+buff详情，可滚动）
-var _detail_panel: PanelContainer = null
-var _detail_panel_side: String = ""
-var _detail_tween: Tween = null
+## 双侧独立：玩家侧/敌人侧各至多1个窗口，不同侧可同时存在
+var _detail_panels: Dictionary = {"player": null, "enemy": null}
+var _detail_tweens: Dictionary = {"player": null, "enemy": null}
 
 
 ## 卡牌选择模式相关（用于"选择 X 张卡牌"类型的效果）
@@ -449,10 +449,23 @@ func update_enemy_display(enemies: Array) -> void:
 	for child in enemy_container.get_children():
 		child.free()
 	
-	for enemy in enemies:
+	# 多列布局：一列最多3个角色，超出分列（支持最多8-9角色）
+	# 同列 separation=36（=骰子栏高28+间距8，骰子栏在角色上方不遮挡同列下方）
+	var max_per_col := 3
+	var col_count := maxi(1, ceili(float(enemies.size()) / float(max_per_col)))
+	var cols: Array = []
+	for c in col_count:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 36)
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		enemy_container.add_child(col)
+		cols.append(col)
+	for i in enemies.size():
+		var col_idx := i / max_per_col
+		var enemy = enemies[i]
 		var enemy_node = _create_enemy_node(enemy)
 		if enemy_node:
-			enemy_container.add_child(enemy_node)
+			cols[col_idx].add_child(enemy_node)
 			current_enemy_nodes[enemy] = enemy_node
 	
 	if current_target_index >= enemies.size():
@@ -506,7 +519,12 @@ func _ensure_player_slot() -> void:
 	_player_slot = actor_slot_scene.instantiate() as Control
 	_player_slot.setup(player_manager, true)
 	_player_slot.actor_clicked.connect(_on_actor_clicked)
-	player_area.add_child(_player_slot)
+	# 玩家用单列VBox包裹，与敌人多列布局一致（player_area是HBox列容器）
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 36)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	player_area.add_child(col)
+	col.add_child(_player_slot)
 
 func update_player_display(hp: int, max_hp: int, block: int) -> void:
 	_ensure_player_slot()
@@ -544,7 +562,10 @@ func _position_bar_above(bar: HBoxContainer, target: Control) -> void:
 	var t_rect = target.get_global_rect()
 	var bar_w = bar.size.x if bar.size.x > 0 else bar.get_combined_minimum_size().x
 	var bar_h = bar.size.y if bar.size.y > 0 else bar.get_combined_minimum_size().y
-	bar.global_position = Vector2(t_rect.position.x + t_rect.size.x / 2.0 - bar_w / 2.0, t_rect.position.y - bar_h - 8)
+	var vp_size = root_node.get_viewport_rect().size
+	var x: float = t_rect.position.x + t_rect.size.x / 2.0 - bar_w / 2.0
+	x = clampf(x, 4.0, maxf(4.0, vp_size.x - bar_w - 4.0))
+	bar.global_position = Vector2(x, t_rect.position.y - bar_h - 8)
 
 ## B4: 创建玩家骰子栏（按速度降序排列便于对比）
 func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
@@ -562,7 +583,7 @@ func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
 		_dice_bar.queue_free()
 	_dice_bar = HBoxContainer.new()
 	_dice_bar.name = "DiceBar"
-	_dice_bar.add_theme_constant_override("separation", 4)
+	_dice_bar.add_theme_constant_override("separation", 0)
 	for i in slots:
 		var dice = _create_dice_node(i, _dice_speeds[i] if i < _dice_speeds.size() else 1, false, -1, unknown)
 		_dice_nodes.append(dice)
@@ -595,7 +616,7 @@ func create_enemy_dice_bar(enemy_idx: int, slots: int, speeds: Array, unknown: b
 	sorted_speeds.reverse()
 	var bar = HBoxContainer.new()
 	bar.name = "EnemyDiceBar_%d" % enemy_idx
-	bar.add_theme_constant_override("separation", 8)
+	bar.add_theme_constant_override("separation", 0)
 	var nodes: Array = []
 	var cards: Array = []
 	cards.resize(slots)
@@ -606,15 +627,16 @@ func create_enemy_dice_bar(enemy_idx: int, slots: int, speeds: Array, unknown: b
 	# 定位到对应敌人正上方
 	root_node.add_child(bar)
 	bar.z_index = 20
-	if enemy_container and enemy_container.get_child_count() > enemy_idx:
-		var enemy_node = enemy_container.get_child(enemy_idx)
-		_position_bar_above.call_deferred(bar, enemy_node)
+	# 定位到对应敌人正上方：多列布局后角色不是 enemy_container 直接子节点，需从 current_enemy_nodes 查
+	var enemy_nodes := current_enemy_nodes.values()
+	if enemy_idx < enemy_nodes.size() and is_instance_valid(enemy_nodes[enemy_idx]):
+		_position_bar_above.call_deferred(bar, enemy_nodes[enemy_idx])
 	_enemy_dice_bars[enemy_idx] = {"bar": bar, "nodes": nodes, "cards": cards, "card_nodes": [], "speeds": sorted_speeds}
 
 ## B4: 创建单个骰子节点（六边形，只显示速度）
 func _create_dice_node(index: int, speed: int, is_enemy: bool, enemy_idx: int, unknown: bool = false) -> DiceHex:
 	var dice = DiceHex.new()
-	dice.custom_minimum_size = Vector2(38, 42)
+	dice.custom_minimum_size = Vector2(24, 28)
 	dice.name = "Dice_%s_%d" % ["E" if is_enemy else "P", index]
 	dice.dice_value = "?" if unknown else "%d" % speed
 	dice.set_state_colors(false, false)
@@ -1047,36 +1069,34 @@ func _on_end_turn_pressed() -> void:
 	end_turn_clicked.emit()
 
 
-## 点击空白（穿透到根节点）时关闭详细信息框+解除骰子选中→手牌消失
+## 点击空白（穿透到根节点）时关闭所有详细信息框+解除骰子选中→手牌消失
 func _on_root_input_close_detail(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_close_detail_panel()
 		deactivate_dice_and_hide_hand()
 
-func _close_detail_panel() -> void:
-	if _detail_panel == null or not is_instance_valid(_detail_panel):
-		_detail_panel = null
-		_detail_panel_side = ""
-		return
-	if _detail_tween and _detail_tween.is_valid():
-		_detail_tween.kill()
-	var panel = _detail_panel
-	var side = _detail_panel_side
-	_detail_panel = null
-	_detail_panel_side = ""
-	var vp = root_node.get_viewport_rect().size
-	var slide_x: float
-	if side == "player":
-		slide_x = -panel.size.x - 20.0
-	else:
-		slide_x = vp.x + 20.0
-	_detail_tween = panel.create_tween()
-	_detail_tween.tween_property(panel, "global_position:x", slide_x, 0.3) \
-		.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
-	_detail_tween.tween_callback(panel.queue_free)
+## 关闭详细信息框：side 为空则关闭两侧，否则只关指定侧（同侧至多1个，点击新角色关旧同侧）
+func _close_detail_panel(side: String = "") -> void:
+	var sides: Array = [side] if side != "" else ["player", "enemy"]
+	for s in sides:
+		var panel = _detail_panels.get(s)
+		if panel == null or not is_instance_valid(panel):
+			_detail_panels[s] = null
+			continue
+		var tw = _detail_tweens.get(s)
+		if tw and tw.is_valid():
+			tw.kill()
+		var vp = root_node.get_viewport_rect().size
+		var slide_x: float = -panel.size.x - 20.0 if s == "player" else vp.x + 20.0
+		var close_tw = panel.create_tween()
+		close_tw.tween_property(panel, "global_position:x", slide_x, 0.3) \
+			.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
+		close_tw.tween_callback(panel.queue_free)
+		_detail_tweens[s] = close_tw
+		_detail_panels[s] = null
 
-## 构建半透明可滚动的详细信息框，返回内容容器（VBox）
-func _build_detail_panel() -> VBoxContainer:
+## 构建半透明可滚动的详细信息框，返回面板（内容容器为 Scroll/VBox）
+func _build_detail_panel() -> PanelContainer:
 	var panel = PanelContainer.new()
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.04, 0.05, 0.1, 0.92)
@@ -1102,8 +1122,7 @@ func _build_detail_panel() -> VBoxContainer:
 	vbox.size_flags_horizontal = Control.SIZE_FILL
 	scroll.add_child(vbox)
 	
-	_detail_panel = panel
-	return vbox
+	return panel
 
 func _add_detail_line(container: VBoxContainer, text: String, color: Color = Color(0.88, 0.88, 0.92), size: int = 13) -> void:
 	var lbl = Label.new()
@@ -1196,36 +1215,37 @@ func _buff_detail_text(buff) -> String:
 	return line
 
 ## 定位详情框并滑入（玩家=左侧, 敌人=右侧），垂直居中
-func _position_detail_panel(target: Control, side: String = "player") -> void:
-	if _detail_panel == null:
+func _position_detail_panel(panel: PanelContainer, side: String) -> void:
+	if panel == null or not is_instance_valid(panel):
 		return
-	_detail_panel_side = side
-	_detail_panel.z_index = 300
+	panel.z_index = 300
 	await root_node.get_tree().process_frame
-	if not is_instance_valid(_detail_panel):
+	if not is_instance_valid(panel):
 		return
-	if _detail_tween and _detail_tween.is_valid():
-		_detail_tween.kill()
-	var ps = _detail_panel.size
+	var tw = _detail_tweens.get(side)
+	if tw and tw.is_valid():
+		tw.kill()
+	var ps = panel.size
 	var vp = root_node.get_viewport_rect().size
 	var px: float = 10.0 if side == "player" else vp.x - ps.x - 10.0
 	var py: float = 10.0
-	var start_x: float
-	if side == "player":
-		start_x = -ps.x - 20.0
-	else:
-		start_x = vp.x + 20.0
-	_detail_panel.global_position = Vector2(start_x, py)
-	_detail_tween = _detail_panel.create_tween()
-	_detail_tween.tween_property(_detail_panel, "global_position:x", px, 0.35) \
+	var start_x: float = -ps.x - 20.0 if side == "player" else vp.x + 20.0
+	panel.global_position = Vector2(start_x, py)
+	var open_tw = panel.create_tween()
+	open_tw.tween_property(panel, "global_position:x", px, 0.35) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	_detail_tweens[side] = open_tw
 
 func _open_actor_detail(actor, node: Control, is_player: bool) -> void:
-	_close_detail_panel()
+	var side: String = "player" if is_player else "enemy"
+	# 同侧至多1个：点击新角色先关闭同侧旧窗口（不同侧保留）
+	_close_detail_panel(side)
 	if actor == null:
 		return
-	var content = _build_detail_panel()
-	root_node.add_child(_detail_panel)
+	var panel = _build_detail_panel()
+	root_node.add_child(panel)
+	_detail_panels[side] = panel
+	var content: VBoxContainer = panel.get_node("Scroll/VBox")
 	var title = "玩家" if is_player else actor.get_name()
 	_add_detail_line(content, title, Color(1, 0.9, 0.5), 16)
 	var sprite = node.get_node_or_null("Sprite") if node else null
@@ -1236,10 +1256,11 @@ func _open_actor_detail(actor, node: Control, is_player: bool) -> void:
 	_add_detail_energy_dots(content, actor.energy, actor.max_energy)
 	_add_detail_line(content, "槽位: %d" % actor.slots)
 	_add_detail_line(content, "速度: %d" % actor.speed)
-	if is_player and actor.has_method("get_strength"):
-		_add_detail_line(content, "力量: %d" % actor.get_strength())
-	if is_player and actor.has_method("get_dexterity"):
-		_add_detail_line(content, "敏捷: %d" % actor.get_dexterity())
+	# 结构双方完全一致：力量/敏捷都显示，敌人无该属性则取 0
+	var strength: int = actor.get_strength() if actor.has_method("get_strength") else 0
+	var dexterity: int = actor.get_dexterity() if actor.has_method("get_dexterity") else 0
+	_add_detail_line(content, "力量: %d" % strength)
+	_add_detail_line(content, "敏捷: %d" % dexterity)
 	if actor.buff_manager:
 		_add_detail_line(content, "—— 增益/减益 ——", Color(0.75, 0.75, 0.82), 12)
 		if actor.buff_manager.buffs.is_empty():
@@ -1248,8 +1269,7 @@ func _open_actor_detail(actor, node: Control, is_player: bool) -> void:
 			var t = _buff_detail_text(buff)
 			if t != "":
 				_add_detail_line(content, t)
-	var side = "player" if is_player else "enemy"
-	_position_detail_panel(node, side)
+	_position_detail_panel(panel, side)
 
 func highlight_valid_targets(card: CardData) -> void:
 	clear_target_highlights()

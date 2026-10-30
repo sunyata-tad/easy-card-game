@@ -6,7 +6,7 @@ var dice_value: String = "?" : set = set_value
 var bg_color: Color = Color(0.16, 0.17, 0.21)      ## 背景色
 var border_color: Color = Color(0.4, 0.42, 0.48)   ## 边框色
 var text_color: Color = Color(0.5, 0.5, 0.55)      ## 文字色
-var _value_font_size: int = 18
+var _value_font_size: int = 12
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -58,11 +58,12 @@ func _draw() -> void:
 		var pos := Vector2((size.x - text_size.x) / 2.0, (size.y + text_size.y * 0.72) / 2.0)
 		draw_string(font, pos, dice_value, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, text_color)
 
-## 生成尖顶朝上的正六边形顶点
+## 生成尖顶朝上的正六边形顶点（横向排列时左右为垂直边，可无缝贴合）
 func _hex_points(s: Vector2) -> PackedVector2Array:
 	var cx := s.x / 2.0
 	var cy := s.y / 2.0
-	var r := minf(s.x, s.y) / 2.0 - 2.0
+	# 尖顶六边形：宽=r*√3, 高=2r。取 r 使宽度填满节点（横向贴合），且不超出高度
+	var r := minf(s.x / sqrt(3.0), s.y / 2.0)
 	var pts := PackedVector2Array()
 	for i in 6:
 		var angle := -PI / 2.0 + i * PI / 3.0  # 从正上方开始

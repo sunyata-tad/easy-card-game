@@ -1,13 +1,13 @@
 {
-	"id": "腐化法师",
-	"name": "腐化法师",
-	"max_hp": 22,
-	"deck": "basic",
-	"energy": 3,
-	"energy_regen": 1,
-	"slots": 1,
-	"speed": 1,
-	"ai_type": "balanced",
-	"description": "被黑暗力量腐化的法师，攻守均衡",
-	"art": "res://art_assets/pixel/enemy_corrupted_mage.png"
+    "id": "腐化法师",
+    "name": "腐化法师",
+    "max_hp": 22,
+    "deck": "basic",
+    "energy": 3,
+    "energy_regen": 1,
+    "slots": 1,
+    "speed": 1,
+    "ai_type": "balanced",
+    "description": "被黑暗力量腐化的法师，攻守均衡",
+    "art": "res://art_assets/pixel/enemy_corrupted_mage.png"
 }

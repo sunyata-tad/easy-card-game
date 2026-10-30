@@ -250,7 +250,7 @@ func _select_elite_enemies(layer: int, enemy_db: EnemyDatabase) -> Array:
 	if all.is_empty():
 		return ["腐化法师"]
 	var result: Array = []
-	var count = mini(2 + ((layer * 7) % 2), all.size())
+	var count = mini(2, all.size())
 	for i in count:
 		result.append(all[(layer * 11 + i * 13) % all.size()])
 	return result

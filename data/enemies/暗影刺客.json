@@ -1,13 +1,13 @@
 {
-	"id": "暗影刺客",
-	"name": "暗影刺客",
-	"max_hp": 15,
-	"deck": "basic",
-	"energy": 2,
-	"energy_regen": 1,
-	"slots": 2,
-	"speed": 2,
-	"ai_type": "aggressive",
-	"description": "来自暗影的刺客，高速攻击但身躯脆弱",
-	"art": "res://art_assets/pixel/enemy_shadow_assassin.png"
+    "id": "暗影刺客",
+    "name": "暗影刺客",
+    "max_hp": 15,
+    "deck": "basic",
+    "energy": 2,
+    "energy_regen": 1,
+    "slots": 1,
+    "speed": 2,
+    "ai_type": "aggressive",
+    "description": "来自暗影的刺客，高速攻击但身躯脆弱",
+    "art": "res://art_assets/pixel/enemy_shadow_assassin.png"
 }
