@@ -153,6 +153,7 @@ func _save_and_exit():
 
 ## 战斗结束时：胜利 → 地图 / 失败 → 结束画面
 func _on_battle_ended(victory: bool):
+	GameManager.battle_ended.emit(victory)
 	battle_stats.victory = victory
 
 	if victory:

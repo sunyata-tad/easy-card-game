@@ -62,11 +62,11 @@ func _roll_choices() -> Array:
 	for i in mini(3, real_pool.size()):
 		var relic = relic_db.get_relic(real_pool[i])
 		if relic:
-			picked.append(relic)
+			picked.append(relic.duplicate())
 	# 用头环填补空缺（保证始终 3 个选项）
 	var crown = relic_db.get_relic(CROWN_ID)
 	while picked.size() < 3 and crown:
-		picked.append(crown)
+		picked.append(crown.duplicate())
 	return picked
 
 func _on_pick(relic: RelicData) -> void:

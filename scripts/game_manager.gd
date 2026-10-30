@@ -167,16 +167,6 @@ func go_to_pre_battle_select(enemies: Array = [], test_mode: bool = false) -> vo
 	var data = {"enemies": enemies, "test_mode": test_mode}
 	change_scene(GameScene.PRE_BATTLE_SELECT, data)
 
-## 战斗结束处理
-## [未调用] 结束战斗。若已实现调用方，请删除此标记注释。
-func end_battle(victory: bool, battle_stats: Dictionary = {}) -> void:
-	battle_ended.emit(victory)
-	if victory:
-		go_to_reward(battle_stats)
-	else:
-		var stats = GameData.get_battle_stats() if GameData else {}
-		stats.victory = false
-		go_to_game_over(stats)
 
 func go_to_reward(battle_stats: Dictionary = {}) -> void:
 	var data: Dictionary = {"battle_stats": battle_stats}
