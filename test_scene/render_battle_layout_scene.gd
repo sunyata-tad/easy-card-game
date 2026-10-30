@@ -25,4 +25,4 @@ func _process(_delta):
 			var path = "D:/游戏开发/项目文件/card/test_scene/battle_layout_check.png"
 			img.save_png(path)
 			print("SAVED ", path)
-			get_tree().quit()
+			print("窗口保持打开，请查看效果后手动关闭")

@@ -541,12 +541,10 @@ func _ensure_player_slot() -> void:
 	_player_slot = actor_slot_scene.instantiate() as Control
 	_player_slot.setup(player_manager, true)
 	_player_slot.actor_clicked.connect(_on_actor_clicked)
-	# 玩家用单列VBox包裹，与敌人多列布局一致（player_area是HBox列容器）
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 36)
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	player_area.add_child(col)
-	col.add_child(_player_slot)
+	_player_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_player_slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_player_slot.position = Vector2(130.0, 139.0)
+	player_area.add_child(_player_slot)
 
 func update_player_display(hp: int, max_hp: int, block: int) -> void:
 	_ensure_player_slot()
@@ -1799,4 +1797,3 @@ func _create_energy_dot(state: String) -> Control:
 ## 更新槽位/速度显示（常态不显示，仅详细信息框使用）
 func update_slots_display(slots: int, speeds: Array) -> void:
 	pass
-
