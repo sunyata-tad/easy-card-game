@@ -462,33 +462,35 @@ func update_enemy_display(enemies: Array) -> void:
 	var col_counts := _distribute_to_columns(n_base)
 	var col_sep := 36  # 同列间距（=骰子栏高28+间距8，骰子栏在角色上方不遮挡同列下方）
 	var cols: Array = []
-	for c in col_counts.size():
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", col_sep)
-		col.alignment = BoxContainer.ALIGNMENT_CENTER
-		# 偶数列（0-indexed: 1,3,5...）与前一列角色数相同时，加 spacer 蜂窝错位
-		if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
-			var spacer := Control.new()
-			spacer.custom_minimum_size = Vector2(0, 54)  # (角色高72+间距36)/2
-			col.add_child(spacer)
-		enemy_container.add_child(col)
-		cols.append(col)
-	
-	# 前 n_base 个敌人按列角色数填入对应列
-	var enemy_idx := 0
-	for c in col_counts.size():
-		for _i in col_counts[c]:
-			if enemy_idx >= n_base:
-				break
-			var enemy = enemies[enemy_idx]
-			var enemy_node = _create_enemy_node(enemy)
-			if enemy_node:
-				cols[c].add_child(enemy_node)
-				current_enemy_nodes[enemy] = enemy_node
-			enemy_idx += 1
-	
-	# 超过8个的敌人：轮流追加到各列底部（插空放置）
+
 	if n > 8:
+		# N>8: 用Control列 + 手动position，前8个位置与N=8时完全一致，第9+个追加到底部不影响前8个
+		var y_positions := _calc_col_y_positions(col_counts, col_sep)
+		for c in col_counts.size():
+			var col := Control.new()
+			col.custom_minimum_size = Vector2(60, 0)
+			enemy_container.add_child(col)
+			cols.append(col)
+		# 前8个用固定y坐标
+		var enemy_idx := 0
+		for c in col_counts.size():
+			for i in col_counts[c]:
+				if enemy_idx >= 8:
+					break
+				var enemy = enemies[enemy_idx]
+				var enemy_node = _create_enemy_node(enemy)
+				if enemy_node:
+					enemy_node.position = Vector2(0, y_positions[c][i])
+					cols[c].add_child(enemy_node)
+					current_enemy_nodes[enemy] = enemy_node
+				enemy_idx += 1
+		# 第9+个轮流追加到各列底部，y递增，不影响前8个
+		var col_bottom: Array = []
+		for c in col_counts.size():
+			if y_positions[c].size() > 0:
+				col_bottom.append(y_positions[c][-1] + 72 + col_sep)
+			else:
+				col_bottom.append(0.0)
 		var extra_idx := 0
 		for i in range(8, n):
 			var c := extra_idx % cols.size()
@@ -496,8 +498,35 @@ func update_enemy_display(enemies: Array) -> void:
 			var enemy = enemies[i]
 			var enemy_node = _create_enemy_node(enemy)
 			if enemy_node:
+				enemy_node.position = Vector2(0, col_bottom[c])
 				cols[c].add_child(enemy_node)
 				current_enemy_nodes[enemy] = enemy_node
+				col_bottom[c] += 72 + col_sep
+	else:
+		# N≤8: 用VBoxContainer + CENTER自动布局
+		for c in col_counts.size():
+			var col := VBoxContainer.new()
+			col.add_theme_constant_override("separation", col_sep)
+			col.alignment = BoxContainer.ALIGNMENT_CENTER
+			# 偶数列（0-indexed: 1,3,5...）与前一列角色数相同时，加 spacer 蜂窝错位
+			if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
+				var spacer := Control.new()
+				spacer.custom_minimum_size = Vector2(0, 54)  # (角色高72+间距36)/2
+				col.add_child(spacer)
+			enemy_container.add_child(col)
+			cols.append(col)
+		# 按列角色数填入对应列
+		var enemy_idx := 0
+		for c in col_counts.size():
+			for _i in col_counts[c]:
+				if enemy_idx >= n_base:
+					break
+				var enemy = enemies[enemy_idx]
+				var enemy_node = _create_enemy_node(enemy)
+				if enemy_node:
+					cols[c].add_child(enemy_node)
+					current_enemy_nodes[enemy] = enemy_node
+				enemy_idx += 1
 
 	if current_target_index >= enemies.size():
 		current_target_index = 0
@@ -514,19 +543,9 @@ func update_friend_display(friends: Array) -> void:
 	_friend_nodes.clear()
 	# 总角色数 = 玩家1 + 友方N
 	var total := 1 + friends.size()
-	var col_counts := _distribute_to_columns(total)
+	var col_counts := _distribute_to_columns(mini(total, 8))
 	var col_sep := 36
 	var cols: Array = []
-	for c in col_counts.size():
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", col_sep)
-		col.alignment = BoxContainer.ALIGNMENT_CENTER
-		if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
-			var spacer := Control.new()
-			spacer.custom_minimum_size = Vector2(0, 54)
-			col.add_child(spacer)
-		player_area.add_child(col)
-		cols.append(col)
 	# 第一个角色是玩家，其余是友方
 	var all_nodes: Array = []
 	# 重建 _player_slot
@@ -546,22 +565,82 @@ func update_friend_display(friends: Array) -> void:
 		node.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_friend_nodes.append(node)
 		all_nodes.append(node)
-	# 前 n_base 个角色按列角色数填入
-	var n_base := mini(all_nodes.size(), 8)
-	var idx := 0
-	for c in col_counts.size():
-		for _i in col_counts[c]:
-			if idx >= n_base:
-				break
-			cols[c].add_child(all_nodes[idx])
-			idx += 1
-	# 超过8个：轮流追加到各列底部
-	if all_nodes.size() > 8:
+
+	if total > 8:
+		# N>8: 用Control列 + 手动position，前8个位置与N=8时完全一致
+		var y_positions := _calc_col_y_positions(col_counts, col_sep)
+		for c in col_counts.size():
+			var col := Control.new()
+			col.custom_minimum_size = Vector2(60, 0)
+			player_area.add_child(col)
+			cols.append(col)
+		# 前8个用固定y坐标
+		var idx := 0
+		for c in col_counts.size():
+			for i in col_counts[c]:
+				if idx >= 8:
+					break
+				all_nodes[idx].position = Vector2(0, y_positions[c][i])
+				cols[c].add_child(all_nodes[idx])
+				idx += 1
+		# 第9+个轮流追加到各列底部
+		var col_bottom: Array = []
+		for c in col_counts.size():
+			if y_positions[c].size() > 0:
+				col_bottom.append(y_positions[c][-1] + 72 + col_sep)
+			else:
+				col_bottom.append(0.0)
 		var extra_idx := 0
 		for i in range(8, all_nodes.size()):
 			var c := extra_idx % cols.size()
 			extra_idx += 1
+			all_nodes[i].position = Vector2(0, col_bottom[c])
 			cols[c].add_child(all_nodes[i])
+			col_bottom[c] += 72 + col_sep
+	else:
+		# N≤8: 用VBoxContainer + CENTER自动布局
+		for c in col_counts.size():
+			var col := VBoxContainer.new()
+			col.add_theme_constant_override("separation", col_sep)
+			col.alignment = BoxContainer.ALIGNMENT_CENTER
+			if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
+				var spacer := Control.new()
+				spacer.custom_minimum_size = Vector2(0, 54)
+				col.add_child(spacer)
+			player_area.add_child(col)
+			cols.append(col)
+		var idx := 0
+		for c in col_counts.size():
+			for _i in col_counts[c]:
+				if idx >= all_nodes.size():
+					break
+				cols[c].add_child(all_nodes[idx])
+				idx += 1
+
+## 计算N=8时各列CENTER布局的y坐标（用于N>8时固定前8个位置不变）。
+## 模拟VBoxContainer(ALIGNMENT_CENTER)的布局：内容居中，偶数列加错位spacer。
+## 返回每列的y坐标数组，如 [[31,139,247],[112,220],[31,139,247]]。
+func _calc_col_y_positions(col_counts: Array, col_sep: int) -> Array:
+	const SLOT_H := 72
+	const STAGGER_H := 54
+	const AREA_H := 350  # EnemyArea/PlayerArea高度（offset_top=50, offset_bottom=400）
+	var result: Array = []
+	for c in col_counts.size():
+		var cnt: int = col_counts[c]
+		var has_stagger: bool = (c % 2 == 1 and c > 0 and col_counts[c] == col_counts[c - 1])
+		var content_h: float = cnt * SLOT_H + max(0, cnt - 1) * col_sep
+		if has_stagger:
+			content_h += STAGGER_H
+		var top_offset: float = max(0.0, (AREA_H - content_h) / 2.0)
+		var ys: Array = []
+		var y: float = top_offset
+		if has_stagger:
+			y += STAGGER_H
+		for _i in cnt:
+			ys.append(y)
+			y += SLOT_H + col_sep
+		result.append(ys)
+	return result
 
 ## 蜂窝式分布算法：根据角色数 N 计算每列角色数。
 ## cols=ceil(√N)（最多3列，超出增加每列角色数），base=N//cols，extra=N%cols 对称分配。
