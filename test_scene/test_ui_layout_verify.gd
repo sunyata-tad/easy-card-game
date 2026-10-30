@@ -222,6 +222,32 @@ func _verify() -> void:
 	else:
 		_log("跳过: 敌人不足或玩家槽位空")
 
+	# 9. 蜂窝式分布算法验证
+	_log("\n--- 蜂窝式分布算法 ---")
+	var expected = {
+		1: [1], 2: [1, 1], 3: [2, 1], 4: [2, 2],
+		5: [2, 1, 2], 6: [2, 2, 2], 7: [2, 3, 2], 8: [3, 2, 3]
+	}
+	for n in range(1, 9):
+		var dist = ui._distribute_to_columns(n)
+		var exp = expected[n]
+		_check(str(dist) == str(exp), "N=%d 分布=%s (期望%s)" % [n, str(dist), str(exp)])
+	# 验证2敌人分2列（横向排列）
+	var enemy_area2 = root.get_node_or_null("Background/EnemyArea")
+	if enemy_area2:
+		var col_count = enemy_area2.get_child_count()
+		_log("EnemyArea 列数: %d" % col_count)
+		_check(col_count == 2, "2敌人分2列(横向排列)")
+		# 验证偶数列（第1列）有spacer（蜂窝错位）
+		if col_count >= 2:
+			var col1 = enemy_area2.get_child(1)
+			var has_spacer = false
+			for child in col1.get_children():
+				if child is Control and child.custom_minimum_size.y == 54:
+					has_spacer = true
+					break
+			_check(has_spacer, "第1列(偶数列)有蜂窝错位spacer")
+
 func _finish() -> void:
 	_log("\n=== 验证结束 ===")
 	_log("通过: %d, 失败: %d" % [_pass_count, _fail_count])

@@ -239,6 +239,10 @@ func on_turn_prepare_clicked() -> void:
 
 ## B4: 敌人选牌阶段——AI决定出牌，玩家可见
 func _on_enemy_select_phase() -> void:
+	# 检查是否有新敌人加入（召唤等），如有则重新排列位置
+	var alive_enemies := enemy_system.get_alive_enemies()
+	if ui_controller and ui_controller.current_enemy_nodes.size() != alive_enemies.size():
+		ui_controller.update_enemy_display(alive_enemies)
 	_pending_plays.clear()
 	for enemy_idx in enemy_system.enemies.size():
 		var enemy = enemy_system.enemies[enemy_idx]

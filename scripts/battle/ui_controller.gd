@@ -449,27 +449,75 @@ func update_enemy_display(enemies: Array) -> void:
 	for child in enemy_container.get_children():
 		child.free()
 	
-	# 多列布局：一列最多3个角色，超出分列（支持最多8-9角色）
-	# 同列 separation=36（=骰子栏高28+间距8，骰子栏在角色上方不遮挡同列下方）
-	var max_per_col := 3
-	var col_count := maxi(1, ceili(float(enemies.size()) / float(max_per_col)))
+	if enemies.is_empty():
+		return
+	
+	# 蜂窝式位置分布算法：cols=ceil(√N)，每列均匀分配，偶数列错位半个身位
+	var col_counts := _distribute_to_columns(enemies.size())
+	var col_sep := 36  # 同列间距（=骰子栏高28+间距8，骰子栏在角色上方不遮挡同列下方）
 	var cols: Array = []
-	for c in col_count:
+	for c in col_counts.size():
 		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 36)
+		col.add_theme_constant_override("separation", col_sep)
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		# 偶数列（0-indexed: 1,3,5...）顶部加 spacer 实现蜂窝错位
+		if c % 2 == 1:
+			var spacer := Control.new()
+			spacer.custom_minimum_size = Vector2(0, 54)  # (角色高72+间距36)/2
+			col.add_child(spacer)
 		enemy_container.add_child(col)
 		cols.append(col)
-	for i in enemies.size():
-		var col_idx := i / max_per_col
-		var enemy = enemies[i]
-		var enemy_node = _create_enemy_node(enemy)
-		if enemy_node:
-			cols[col_idx].add_child(enemy_node)
-			current_enemy_nodes[enemy] = enemy_node
+	
+	# 按列角色数将敌人填入对应列
+	var enemy_idx := 0
+	for c in col_counts.size():
+		for _i in col_counts[c]:
+			if enemy_idx >= enemies.size():
+				break
+			var enemy = enemies[enemy_idx]
+			var enemy_node = _create_enemy_node(enemy)
+			if enemy_node:
+				cols[c].add_child(enemy_node)
+				current_enemy_nodes[enemy] = enemy_node
+			enemy_idx += 1
 	
 	if current_target_index >= enemies.size():
 		current_target_index = 0
+
+
+## 蜂窝式分布算法：根据角色数 N 计算每列角色数。
+## cols=ceil(√N)，base=N//cols，extra=N%cols 对称分配（两端优先，奇数余数给偏左中间列）。
+## 返回每列角色数数组，如 N=5→[2,1,2]，N=8→[3,2,3]。
+func _distribute_to_columns(n: int) -> Array:
+	if n <= 0:
+		return [0]
+	var cols := ceili(sqrt(float(n)))
+	if cols < 1:
+		cols = 1
+	var base := n / cols
+	var extra := n % cols
+	var counts: Array = []
+	for i in cols:
+		counts.append(base)
+	# 对称分配 extra：两端优先，奇数余数给偏左中间列
+	var remaining := extra
+	var left := 0
+	var right := cols - 1
+	while remaining > 0:
+		if remaining >= 2 and left < right:
+			counts[left] += 1
+			counts[right] += 1
+			remaining -= 2
+			left += 1
+			right -= 1
+		elif remaining == 1:
+			var mid := (cols - 1) / 2
+			counts[mid] += 1
+			remaining -= 1
+		else:
+			counts[0] += 1
+			remaining -= 1
+	return counts
 
 
 func _clear_enemies() -> void:
