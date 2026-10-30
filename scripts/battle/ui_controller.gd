@@ -455,9 +455,11 @@ func update_enemy_display(enemies: Array) -> void:
 	if enemies.is_empty():
 		return
 	
-	# 蜂窝式位置分布算法：cols=ceil(√N)，每列均匀分配
+	# 蜂窝式位置分布：前8个固定位置，超过8个插空追加到列底部
 	# 错位规则：偶数列与前一列角色数相同时错位半个身位，不同时居中对齐
-	var col_counts := _distribute_to_columns(enemies.size())
+	var n := enemies.size()
+	var n_base := mini(n, 8)  # 前8个用固定分布
+	var col_counts := _distribute_to_columns(n_base)
 	var col_sep := 36  # 同列间距（=骰子栏高28+间距8，骰子栏在角色上方不遮挡同列下方）
 	var cols: Array = []
 	for c in col_counts.size():
@@ -472,11 +474,11 @@ func update_enemy_display(enemies: Array) -> void:
 		enemy_container.add_child(col)
 		cols.append(col)
 	
-	# 按列角色数将敌人填入对应列
+	# 前 n_base 个敌人按列角色数填入对应列
 	var enemy_idx := 0
 	for c in col_counts.size():
 		for _i in col_counts[c]:
-			if enemy_idx >= enemies.size():
+			if enemy_idx >= n_base:
 				break
 			var enemy = enemies[enemy_idx]
 			var enemy_node = _create_enemy_node(enemy)
@@ -484,6 +486,18 @@ func update_enemy_display(enemies: Array) -> void:
 				cols[c].add_child(enemy_node)
 				current_enemy_nodes[enemy] = enemy_node
 			enemy_idx += 1
+	
+	# 超过8个的敌人：轮流追加到各列底部（插空放置）
+	if n > 8:
+		var extra_idx := 0
+		for i in range(8, n):
+			var c := extra_idx % cols.size()
+			extra_idx += 1
+			var enemy = enemies[i]
+			var enemy_node = _create_enemy_node(enemy)
+			if enemy_node:
+				cols[c].add_child(enemy_node)
+				current_enemy_nodes[enemy] = enemy_node
 
 	if current_target_index >= enemies.size():
 		current_target_index = 0
@@ -532,14 +546,22 @@ func update_friend_display(friends: Array) -> void:
 		node.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_friend_nodes.append(node)
 		all_nodes.append(node)
-	# 按列角色数填入
+	# 前 n_base 个角色按列角色数填入
+	var n_base := mini(all_nodes.size(), 8)
 	var idx := 0
 	for c in col_counts.size():
 		for _i in col_counts[c]:
-			if idx >= all_nodes.size():
+			if idx >= n_base:
 				break
 			cols[c].add_child(all_nodes[idx])
 			idx += 1
+	# 超过8个：轮流追加到各列底部
+	if all_nodes.size() > 8:
+		var extra_idx := 0
+		for i in range(8, all_nodes.size()):
+			var c := extra_idx % cols.size()
+			extra_idx += 1
+			cols[c].add_child(all_nodes[i])
 
 ## 蜂窝式分布算法：根据角色数 N 计算每列角色数。
 ## cols=ceil(√N)（最多3列，超出增加每列角色数），base=N//cols，extra=N%cols 对称分配。
