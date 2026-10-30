@@ -70,6 +70,7 @@ func setup_battle(root_node: Control, initial_deck: Array = [], enemies: Array =
 	card_system.initialize_deck(initial_deck)
 	effect_resolver.card_system = card_system
 	effect_resolver.ui_controller = ui_controller
+	effect_resolver.pending_plays = _pending_plays
 	player_manager.max_hp = GameData.player_max_hp
 	player_manager.current_hp = GameData.player_current_hp
 	player_manager.base_strength = GameData.player_strength

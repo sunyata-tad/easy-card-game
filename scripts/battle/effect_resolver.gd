@@ -14,6 +14,7 @@ class_name EffectResolver
 var card_database: CardDatabase         ## 卡牌数据库，用于根据卡牌 id 创建卡牌实例
 var card_system: CardSystem = null      ## 卡牌系统引用，用于抽牌/弃牌/消耗等操作
 var ui_controller = null                ## UI 控制器引用（供需要选择界面的效果使用，如逆流）
+var pending_plays: Array = []           ## 待结算出牌列表引用（由 battle_controller 设置），用于推断敌人意图
 var _temp_hook_ids: Array = []          ## 临时攻击力钩子的 id 列表，用于清理
 
 ## 效果处理器注册表：{ "effect_type": Callable }
@@ -391,8 +392,7 @@ func _flow_step_hand_to_draw(selected: Array, cs: CardSystem) -> void:
 func _resolve_intent_damage(_effect: Dictionary, source, target) -> Dictionary:
 	if not (source is PlayerManager and target is EnemyUnit):
 		return {"success": false, "value": 0}
-	var intent_type = target.current_intent.get("type", "")
-	if intent_type == "attack":
+	if _enemy_intent_has_attack(target):
 		_resolve_damage(10, source, target)
 		source.take_damage(10)
 		return {"success": true, "value": 10}
@@ -400,6 +400,15 @@ func _resolve_intent_damage(_effect: Dictionary, source, target) -> Dictionary:
 		var lost_hp = target.max_hp - target.current_hp
 		var damage = int(lost_hp * 0.5) + 10
 		return _resolve_damage(damage, source, target)
+
+## 判断敌人本回合意图是否含攻击卡（从待结算出牌中推断）
+func _enemy_intent_has_attack(enemy) -> bool:
+	for play in pending_plays:
+		if play.get("source", null) == enemy:
+			var card = play.get("card", null)
+			if card != null and card.type == "attack":
+				return true
+	return false
 
 ## 移除指定 buff
 func _resolve_remove_buff(effect: Dictionary, target) -> Dictionary:
@@ -456,9 +465,7 @@ func _resolve_damage_and_stun_intent(effect: Dictionary, source, target) -> Dict
 	if not (source is PlayerManager and target is EnemyUnit):
 		return {"success": false, "value": 0}
 	var result = _resolve_damage(damage, source, target)
-	var intent_type = target.current_intent.get("type", "")
-	if intent_type != "attack":
-		target.set_intent({"type": "stun", "intent_text": "晕眩", "intent_icon": "迷"})
+	if not _enemy_intent_has_attack(target):
 		var stun_buff = _create_buff_from_id("stun", 1)
 		if stun_buff:
 			target.apply_buff(stun_buff)
