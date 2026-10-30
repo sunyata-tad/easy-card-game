@@ -145,6 +145,7 @@ func go_to_test_map() -> void:
 		{"card_id": "必然杀", "count": 1},
 		{"card_id": "薄葬", "count": 1}
 	])
+	GameData.deck_changed.emit(GameData.player_deck)
 	var data: Dictionary = {"map_id": "test", "test_mode": true}
 	change_scene(GameScene.MAP, data)
 

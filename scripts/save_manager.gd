@@ -164,8 +164,8 @@ func apply_game_data(data: Dictionary) -> void:
 	
 	var game_data = data.get("game_data", {})
 	
-	GameData.player_max_hp = game_data.get("player_max_hp", 80)
-	GameData.player_current_hp = game_data.get("player_current_hp", 80)
+	GameData.player_max_hp = game_data.get("player_max_hp", 50)
+	GameData.player_current_hp = game_data.get("player_current_hp", 50)
 	GameData.player_strength = game_data.get("player_strength", 0)
 	GameData.player_dexterity = game_data.get("player_dexterity", 0)
 	GameData.gold = game_data.get("gold", 0)
@@ -213,6 +213,9 @@ func apply_game_data(data: Dictionary) -> void:
 	GameData.hp_changed.emit(GameData.player_current_hp, GameData.player_max_hp)
 	GameData.gold_changed.emit(GameData.gold)
 	GameData.stats_changed.emit(GameData.player_strength, GameData.player_dexterity)
+	GameData.exp_changed.emit(GameData.player_exp, GameData.get_exp_for_next_level())
+	GameData.level_changed.emit(GameData.player_level)
+	GameData.attribute_points_changed.emit(GameData.player_attribute_points)
 
 ## 快捷存档方法
 func save_map_state() -> bool:

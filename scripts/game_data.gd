@@ -225,7 +225,7 @@ func gain_exp(amount: int) -> void:
 		level_changed.emit(player_level)
 		attribute_points_changed.emit(player_attribute_points)
 	exp_changed.emit(player_exp, needed)
-	level_changed.emit(player_level)
+
 
 ## 使用1点属性点增加力量
 func use_attribute_point_strength() -> bool:
