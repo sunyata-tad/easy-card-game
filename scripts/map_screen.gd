@@ -833,14 +833,15 @@ func _on_battle_request_internal(enemy_id: String):
 func _start_group_battle(enemy_ids: Array, layer: int) -> void:
 	if enemy_ids.is_empty():
 		return
-	
 	var enemy_db = GameData.enemy_database
 	var enemies: Array = []
-	for eid in enemy_ids:
-		var enemy = enemy_db.get_enemy(eid)
-		if enemy:
-			enemies.append(enemy)
-	
+	for entry in enemy_ids:
+		if entry is String:
+			var enemy = enemy_db.get_enemy(entry)
+			if enemy:
+				enemies.append(enemy)
+		elif entry is Dictionary:
+			enemies.append(entry)
 	if enemies.is_empty():
 		return
 	

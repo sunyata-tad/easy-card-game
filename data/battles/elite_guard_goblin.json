@@ -1,0 +1,9 @@
+{
+    "id": "elite_guard_goblin",
+    "name": "守卫与哥布林",
+    "type": "elite",
+    "enemies": [
+        {"id": "守卫", "x": 75, "y": 139},
+        {"id": "哥布林", "x": 185, "y": 139}
+    ]
+}

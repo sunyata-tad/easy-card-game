@@ -77,12 +77,26 @@ func setup_battle(root_node: Control, initial_deck: Array = [], enemies: Array =
 	player_manager.base_dexterity = GameData.player_dexterity
 	# 加载遗物（规则改变来源）并注入战斗上下文
 	_load_player_relics()
-	for enemy_data in enemies:
-		enemy_system.add_enemy(enemy_data)
+	# 添加敌人：支持 EnemyData（无坐标默认居中）或 Dictionary（带id+x+y坐标）
+	const CENTER_X := 130.0  # (320-60)/2
+	const CENTER_Y := 139.0  # (350-72)/2
+	for enemy_entry in enemies:
+		if enemy_entry is EnemyData:
+			var unit = enemy_system.add_enemy(enemy_entry)
+			unit.position_x = CENTER_X
+			unit.position_y = CENTER_Y
+		elif enemy_entry is Dictionary:
+			var ed = enemy_database.get_enemy(enemy_entry.get("id", ""))
+			if ed:
+				var unit = enemy_system.add_enemy(ed)
+				unit.position_x = float(enemy_entry.get("x", CENTER_X))
+				unit.position_y = float(enemy_entry.get("y", CENTER_Y))
 	if enemies.is_empty():
 		var e = enemy_database.get_enemy("腐化法师")
 		if e:
-			enemy_system.add_enemy(e)
+			var unit = enemy_system.add_enemy(e)
+			unit.position_x = CENTER_X
+			unit.position_y = CENTER_Y
 
 ## 从 GameData 加载玩家遗物（独立实例，直接加入），并注入战斗上下文
 func _load_player_relics() -> void:
@@ -242,7 +256,7 @@ func _on_enemy_select_phase() -> void:
 	# 检查是否有新敌人加入（召唤等），如有则重新排列位置
 	var alive_enemies := enemy_system.get_alive_enemies()
 	if ui_controller and ui_controller.current_enemy_nodes.size() != alive_enemies.size():
-		ui_controller._debug_log_event("回合开始: 敌人数变化 %d→%d, 重新排列" % [ui_controller.current_enemy_nodes.size(), alive_enemies.size()])
+
 		ui_controller.update_enemy_display(alive_enemies)
 	_pending_plays.clear()
 	for enemy_idx in enemy_system.enemies.size():
@@ -860,75 +874,6 @@ func _get_effect_sources(card: CardData, source, target) -> Array:
 	return sources
 
 
-## ===== DEBUG 工具：动态添加/删除敌人测试位置分布算法 =====
-
-func _debug_add_enemy() -> void:
-	var all_ids = enemy_database.get_all_enemy_ids()
-	if all_ids.is_empty():
-		return
-	var existing_names = []
-	for e in enemy_system.enemies:
-		existing_names.append(e.get_name())
-	var picked: String = ""
-	for eid in all_ids:
-		if not eid in existing_names:
-			picked = eid
-			break
-	if picked == "":
-		picked = all_ids[randi() % all_ids.size()]
-	var ed = enemy_database.get_enemy(picked)
-	enemy_system.add_enemy(ed)
-	if ui_controller:
-		ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
-		ui_controller._debug_update_label()
-
-func _debug_remove_enemy() -> void:
-	var alive = enemy_system.get_alive_enemies()
-	if alive.size() <= 1:
-		return
-	var last = alive[alive.size() - 1]
-	enemy_system.remove_enemy(last)
-	if ui_controller:
-		ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
-		ui_controller._debug_update_label()
-
-func _debug_reset_enemies() -> void:
-	var alive = enemy_system.get_alive_enemies()
-	if alive.size() <= 1:
-		return
-	while enemy_system.enemies.size() > 1:
-		enemy_system.enemies.pop_back()
-	if ui_controller:
-		ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
-		ui_controller._debug_update_label()
-
-## DEBUG 友方角色管理
-var _debug_friends: Array = []
-
-func _debug_add_friend() -> void:
-	var all_ids = enemy_database.get_all_enemy_ids()
-	if all_ids.is_empty():
-		return
-	var picked = all_ids[randi() % all_ids.size()]
-	var ed = enemy_database.get_enemy(picked)
-	_debug_friends.append(ed)
-	if ui_controller:
-		var friend_units: Array = []
-		for fd in _debug_friends:
-			friend_units.append(EnemyUnit.new(fd))
-		ui_controller.update_friend_display(friend_units)
-		ui_controller._debug_update_label()
-
-func _debug_remove_friend() -> void:
-	if _debug_friends.is_empty():
-		return
-	_debug_friends.pop_back()
-	if ui_controller:
-		var friend_units: Array = []
-		for fd in _debug_friends:
-			friend_units.append(EnemyUnit.new(fd))
-		ui_controller.update_friend_display(friend_units)
-		ui_controller._debug_update_label()
 
 func _get_buff_manager(unit) -> BuffManager:
 	if unit is PlayerManager: return unit.buff_manager

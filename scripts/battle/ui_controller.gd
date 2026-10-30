@@ -104,7 +104,7 @@ func _init(root: Control):
 
 
 	_setup_hand_scroll()
-	_setup_debug_panel()
+
 
 ## 创建状态显示标签（用于浮动提示文字）
 func _setup_state_display() -> void:
@@ -446,88 +446,18 @@ func _on_card_play_requested(card: CardData) -> void:
 
 func update_enemy_display(enemies: Array) -> void:
 	_clear_enemies()
-	_debug_log_event("update_enemy_display 调用: 敌人数=%d" % enemies.size())
-	
 	# 立即释放旧节点（用 free 而非 queue_free，避免同帧内 get_child 获取到即将释放的节点）
 	for child in enemy_container.get_children():
 		child.free()
-	
 	if enemies.is_empty():
 		return
-	
-	# 蜂窝式位置分布：前8个固定位置，超过8个插空追加到列底部
-	# 错位规则：偶数列与前一列角色数相同时错位半个身位，不同时居中对齐
-	var n := enemies.size()
-	var n_base := mini(n, 8)  # 前8个用固定分布
-	var col_counts := _distribute_to_columns(n_base)
-	var col_sep := 36  # 同列间距（=骰子栏高28+间距8，骰子栏在角色上方不遮挡同列下方）
-	var cols: Array = []
-
-	if n > 8:
-		# N>8: 用Control列 + 手动position，前8个位置与N=8时完全一致，第9+个追加到底部不影响前8个
-		var y_positions := _calc_col_y_positions(col_counts, col_sep)
-		for c in col_counts.size():
-			var col := Control.new()
-			col.custom_minimum_size = Vector2(60, 0)
-			enemy_container.add_child(col)
-			cols.append(col)
-		# 前8个用固定y坐标
-		var enemy_idx := 0
-		for c in col_counts.size():
-			for i in col_counts[c]:
-				if enemy_idx >= 8:
-					break
-				var enemy = enemies[enemy_idx]
-				var enemy_node = _create_enemy_node(enemy)
-				if enemy_node:
-					enemy_node.position = Vector2(0, y_positions[c][i])
-					cols[c].add_child(enemy_node)
-					current_enemy_nodes[enemy] = enemy_node
-				enemy_idx += 1
-		# 第9+个轮流追加到各列底部，y递增，不影响前8个
-		var col_bottom: Array = []
-		for c in col_counts.size():
-			if y_positions[c].size() > 0:
-				col_bottom.append(y_positions[c][-1] + 72 + col_sep)
-			else:
-				col_bottom.append(0.0)
-		var extra_idx := 0
-		for i in range(8, n):
-			var c := extra_idx % cols.size()
-			extra_idx += 1
-			var enemy = enemies[i]
-			var enemy_node = _create_enemy_node(enemy)
-			if enemy_node:
-				enemy_node.position = Vector2(0, col_bottom[c])
-				cols[c].add_child(enemy_node)
-				current_enemy_nodes[enemy] = enemy_node
-				col_bottom[c] += 72 + col_sep
-	else:
-		# N≤8: 用VBoxContainer + CENTER自动布局
-		for c in col_counts.size():
-			var col := VBoxContainer.new()
-			col.add_theme_constant_override("separation", col_sep)
-			col.alignment = BoxContainer.ALIGNMENT_CENTER
-			# 偶数列（0-indexed: 1,3,5...）与前一列角色数相同时，加 spacer 蜂窝错位
-			if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
-				var spacer := Control.new()
-				spacer.custom_minimum_size = Vector2(0, 54)  # (角色高72+间距36)/2
-				col.add_child(spacer)
-			enemy_container.add_child(col)
-			cols.append(col)
-		# 按列角色数填入对应列
-		var enemy_idx := 0
-		for c in col_counts.size():
-			for _i in col_counts[c]:
-				if enemy_idx >= n_base:
-					break
-				var enemy = enemies[enemy_idx]
-				var enemy_node = _create_enemy_node(enemy)
-				if enemy_node:
-					cols[c].add_child(enemy_node)
-					current_enemy_nodes[enemy] = enemy_node
-				enemy_idx += 1
-
+	# 坐标驱动：每个敌人按其 position_x/position_y 放置
+	for enemy in enemies:
+		var enemy_node = _create_enemy_node(enemy)
+		if enemy_node:
+			enemy_node.position = Vector2(enemy.position_x, enemy.position_y)
+			enemy_container.add_child(enemy_node)
+			current_enemy_nodes[enemy] = enemy_node
 	if current_target_index >= enemies.size():
 		current_target_index = 0
 
@@ -541,144 +471,27 @@ func update_friend_display(friends: Array) -> void:
 		if is_instance_valid(fn):
 			fn.queue_free()
 	_friend_nodes.clear()
-	# 总角色数 = 玩家1 + 友方N
-	var total := 1 + friends.size()
-	var col_counts := _distribute_to_columns(mini(total, 8))
-	var col_sep := 36
-	var cols: Array = []
-	# 第一个角色是玩家，其余是友方
-	var all_nodes: Array = []
-	# 重建 _player_slot
+	# 玩家固定居中
+	const PLAYER_X := 130.0  # (320-60)/2
+	const PLAYER_Y := 139.0  # (350-72)/2
 	if player_manager and actor_slot_scene:
 		_player_slot = actor_slot_scene.instantiate() as Control
 		_player_slot.setup(player_manager, true)
 		_player_slot.actor_clicked.connect(_on_actor_clicked)
 		_player_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_player_slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		all_nodes.append(_player_slot)
-	# 创建友方节点
+		_player_slot.position = Vector2(PLAYER_X, PLAYER_Y)
+		player_area.add_child(_player_slot)
+	# 友方角色按各自坐标放置
 	for friend in friends:
 		var node = actor_slot_scene.instantiate() as Control
 		node.setup(friend, false)
 		node.actor_clicked.connect(_on_actor_clicked)
 		node.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		node.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		node.position = Vector2(friend.position_x, friend.position_y)
 		_friend_nodes.append(node)
-		all_nodes.append(node)
-
-	if total > 8:
-		# N>8: 用Control列 + 手动position，前8个位置与N=8时完全一致
-		var y_positions := _calc_col_y_positions(col_counts, col_sep)
-		for c in col_counts.size():
-			var col := Control.new()
-			col.custom_minimum_size = Vector2(60, 0)
-			player_area.add_child(col)
-			cols.append(col)
-		# 前8个用固定y坐标
-		var idx := 0
-		for c in col_counts.size():
-			for i in col_counts[c]:
-				if idx >= 8:
-					break
-				all_nodes[idx].position = Vector2(0, y_positions[c][i])
-				cols[c].add_child(all_nodes[idx])
-				idx += 1
-		# 第9+个轮流追加到各列底部
-		var col_bottom: Array = []
-		for c in col_counts.size():
-			if y_positions[c].size() > 0:
-				col_bottom.append(y_positions[c][-1] + 72 + col_sep)
-			else:
-				col_bottom.append(0.0)
-		var extra_idx := 0
-		for i in range(8, all_nodes.size()):
-			var c := extra_idx % cols.size()
-			extra_idx += 1
-			all_nodes[i].position = Vector2(0, col_bottom[c])
-			cols[c].add_child(all_nodes[i])
-			col_bottom[c] += 72 + col_sep
-	else:
-		# N≤8: 用VBoxContainer + CENTER自动布局
-		for c in col_counts.size():
-			var col := VBoxContainer.new()
-			col.add_theme_constant_override("separation", col_sep)
-			col.alignment = BoxContainer.ALIGNMENT_CENTER
-			if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
-				var spacer := Control.new()
-				spacer.custom_minimum_size = Vector2(0, 54)
-				col.add_child(spacer)
-			player_area.add_child(col)
-			cols.append(col)
-		var idx := 0
-		for c in col_counts.size():
-			for _i in col_counts[c]:
-				if idx >= all_nodes.size():
-					break
-				cols[c].add_child(all_nodes[idx])
-				idx += 1
-
-## 计算N=8时各列CENTER布局的y坐标（用于N>8时固定前8个位置不变）。
-## 模拟VBoxContainer(ALIGNMENT_CENTER)的布局：内容居中，偶数列加错位spacer。
-## 返回每列的y坐标数组，如 [[31,139,247],[112,220],[31,139,247]]。
-func _calc_col_y_positions(col_counts: Array, col_sep: int) -> Array:
-	const SLOT_H := 72
-	const STAGGER_H := 54
-	const AREA_H := 350  # EnemyArea/PlayerArea高度（offset_top=50, offset_bottom=400）
-	var result: Array = []
-	for c in col_counts.size():
-		var cnt: int = col_counts[c]
-		var has_stagger: bool = (c % 2 == 1 and c > 0 and col_counts[c] == col_counts[c - 1])
-		var content_h: float = cnt * SLOT_H + max(0, cnt - 1) * col_sep
-		if has_stagger:
-			content_h += STAGGER_H
-		var top_offset: float = max(0.0, (AREA_H - content_h) / 2.0)
-		var ys: Array = []
-		var y: float = top_offset
-		if has_stagger:
-			y += STAGGER_H
-		for _i in cnt:
-			ys.append(y)
-			y += SLOT_H + col_sep
-		result.append(ys)
-	return result
-
-## 蜂窝式分布算法：根据角色数 N 计算每列角色数。
-## cols=ceil(√N)（最多3列，超出增加每列角色数），base=N//cols，extra=N%cols 对称分配。
-## 返回每列角色数数组，如 N=5→[2,1,2]，N=8→[3,2,3]。
-func _distribute_to_columns(n: int) -> Array:
-	if n <= 0:
-		return [0]
-	var cols := ceili(sqrt(float(n)))
-	if cols < 1:
-		cols = 1
-	# 限定最多3列（区域宽度约束），超出时增加每列角色数
-	var max_cols := 3
-	if cols > max_cols:
-		cols = max_cols
-	var base := n / cols
-	var extra := n % cols
-	var counts: Array = []
-	for i in cols:
-		counts.append(base)
-	# 对称分配 extra：两端优先，奇数余数给偏左中间列
-	var remaining := extra
-	var left := 0
-	var right := cols - 1
-	while remaining > 0:
-		if remaining >= 2 and left < right:
-			counts[left] += 1
-			counts[right] += 1
-			remaining -= 2
-			left += 1
-			right -= 1
-		elif remaining == 1:
-			var mid := (cols - 1) / 2
-			counts[mid] += 1
-			remaining -= 1
-		else:
-			counts[0] += 1
-			remaining -= 1
-	return counts
+		player_area.add_child(node)
 
 
 func _clear_enemies() -> void:
@@ -1987,138 +1800,3 @@ func _create_energy_dot(state: String) -> Control:
 func update_slots_display(slots: int, speeds: Array) -> void:
 	pass
 
-## ===== DEBUG 面板：角色分布算法测试工具 =====
-var _debug_panel: PanelContainer = null
-var _debug_label: Label = null
-var _debug_log_label: Label = null
-var _debug_logs: Array = []
-
-func _debug_log_event(msg: String) -> void:
-	_debug_logs.append(msg)
-	if _debug_logs.size() > 8:
-		_debug_logs.pop_front()
-	if _debug_log_label:
-		_debug_log_label.text = "\n".join(_debug_logs)
-
-func _setup_debug_panel() -> void:
-	var layer = CanvasLayer.new()
-	layer.layer = 100
-	root_node.add_child(layer)
-
-	_debug_panel = PanelContainer.new()
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.1, 0.88)
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(8)
-	style.border_color = Color(0.5, 0.5, 0.65, 0.8)
-	style.border_width_top = 1
-	style.border_width_bottom = 1
-	style.border_width_left = 1
-	style.border_width_right = 1
-	_debug_panel.add_theme_stylebox_override("panel", style)
-	_debug_panel.position = Vector2(10, 50)
-	_debug_panel.size = Vector2(180, 0)
-	layer.add_child(_debug_panel)
-
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
-	_debug_panel.add_child(vbox)
-
-	var title = Label.new()
-	title.text = "DEBUG 角色分布"
-	title.add_theme_font_size_override("font_size", 14)
-	title.add_theme_color_override("font_color", Color(1, 0.9, 0.5))
-	vbox.add_child(title)
-
-	_debug_label = Label.new()
-	_debug_label.add_theme_font_size_override("font_size", 12)
-	_debug_label.add_theme_color_override("font_color", Color(0.88, 0.88, 0.92))
-	vbox.add_child(_debug_label)
-
-	var btn_add = Button.new()
-	btn_add.text = "+1 敌人"
-	btn_add.add_theme_font_size_override("font_size", 12)
-	btn_add.pressed.connect(_on_debug_add)
-	vbox.add_child(btn_add)
-
-	var btn_remove = Button.new()
-	btn_remove.text = "-1 敌人"
-	btn_remove.add_theme_font_size_override("font_size", 12)
-	btn_remove.pressed.connect(_on_debug_remove)
-	vbox.add_child(btn_remove)
-
-	var btn_reset = Button.new()
-	btn_reset.text = "重置敌人"
-	btn_reset.add_theme_font_size_override("font_size", 12)
-	btn_reset.pressed.connect(_on_debug_reset)
-	vbox.add_child(btn_reset)
-
-	var sep1 = HSeparator.new()
-	vbox.add_child(sep1)
-
-	var btn_add_friend = Button.new()
-	btn_add_friend.text = "+1 友方"
-	btn_add_friend.add_theme_font_size_override("font_size", 12)
-	btn_add_friend.pressed.connect(_on_debug_add_friend)
-	vbox.add_child(btn_add_friend)
-
-	var btn_remove_friend = Button.new()
-	btn_remove_friend.text = "-1 友方"
-	btn_remove_friend.add_theme_font_size_override("font_size", 12)
-	btn_remove_friend.pressed.connect(_on_debug_remove_friend)
-	vbox.add_child(btn_remove_friend)
-
-	var sep2 = HSeparator.new()
-	vbox.add_child(sep2)
-
-	var log_title = Label.new()
-	log_title.text = "事件日志:"
-	log_title.add_theme_font_size_override("font_size", 11)
-	log_title.add_theme_color_override("font_color", Color(0.6, 0.8, 0.6))
-	vbox.add_child(log_title)
-
-	_debug_log_label = Label.new()
-	_debug_log_label.add_theme_font_size_override("font_size", 10)
-	_debug_log_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
-	_debug_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_debug_log_label.custom_minimum_size = Vector2(160, 0)
-	vbox.add_child(_debug_log_label)
-
-	_debug_update_label()
-
-func _get_bc() -> Object:
-	return root_node.get("battle_controller")
-
-func _on_debug_add() -> void:
-	var bc = _get_bc()
-	if bc and bc.has_method("_debug_add_enemy"):
-		bc._debug_add_enemy()
-
-func _on_debug_remove() -> void:
-	var bc = _get_bc()
-	if bc and bc.has_method("_debug_remove_enemy"):
-		bc._debug_remove_enemy()
-
-func _on_debug_reset() -> void:
-	var bc = _get_bc()
-	if bc and bc.has_method("_debug_reset_enemies"):
-		bc._debug_reset_enemies()
-
-func _on_debug_add_friend() -> void:
-	var bc = _get_bc()
-	if bc and bc.has_method("_debug_add_friend"):
-		bc._debug_add_friend()
-
-func _on_debug_remove_friend() -> void:
-	var bc = _get_bc()
-	if bc and bc.has_method("_debug_remove_friend"):
-		bc._debug_remove_friend()
-
-func _debug_update_label() -> void:
-	if _debug_label == null:
-		return
-	var n_enemy = current_enemy_nodes.size()
-	var n_friend = _friend_nodes.size()
-	var dist_e = _distribute_to_columns(n_enemy)
-	var dist_p = _distribute_to_columns(1 + n_friend)
-	_debug_label.text = "敌人: %d 分布: %s\n友方: %d(含玩家) 分布: %s" % [n_enemy, str(dist_e), 1 + n_friend, str(dist_p)]

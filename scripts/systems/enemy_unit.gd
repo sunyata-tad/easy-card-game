@@ -18,6 +18,8 @@ var buff_manager: BuffManager    ## buff 管理器
 var hook_chain: HookChain        ## 钩子链（处理伤害计算修正）
 var is_dead: bool = false        ## 是否已死亡
 var current_intent: Dictionary = {}  ## 当前意图，如 {"type": "attack", "damage": 10}
+var position_x: float = 0.0      ## 战斗场景中的x坐标（相对于EnemyArea）
+var position_y: float = 0.0      ## 战斗场景中的y坐标（相对于EnemyArea）
 
 signal hp_changed(current: int, maximum: int)    ## 血量变化
 signal block_changed(amount: int)                ## 格挡值变化

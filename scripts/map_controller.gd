@@ -143,7 +143,7 @@ func _init_test_map() -> bool:
 		"enemy_ids": e_ids.duplicate()
 	}
 	for i in e_ids.size():
-		var eid = e_ids[i]
+		var eid = e_ids[i].get("id", "")
 		var ed = enemy_db.get_enemy(eid)
 		var enemy_name = ed.name if ed else eid
 		var iid = "test_battle_2_%d" % i
@@ -246,14 +246,11 @@ func _select_normal_enemy(layer: int, enemy_db: EnemyDatabase) -> String:
 	return all[(layer * 3 + 5) % all.size()]
 
 func _select_elite_enemies(layer: int, enemy_db: EnemyDatabase) -> Array:
-	var all = enemy_db.get_all_enemy_ids()
-	if all.is_empty():
-		return ["腐化法师"]
-	var result: Array = []
-	var count = mini(2, all.size())
-	for i in count:
-		result.append(all[(layer * 11 + i * 13) % all.size()])
-	return result
+	var bc = BattleConfig.new()
+	var cfg = bc.get_random_elite_config()
+	if cfg.is_empty():
+		return []
+	return cfg.get("enemies", [])
 
 func _select_boss_enemies(layer: int, enemy_db: EnemyDatabase) -> Array:
 	var all = enemy_db.get_all_enemy_ids()
@@ -350,7 +347,7 @@ func _generate_layer_node(layer: int) -> void:
 			node_data["description"] = "空气中弥漫着危险的气息……一群精英敌人出现了！"
 			node_data["enemy_ids"] = enemy_ids.duplicate()
 			for i in enemy_ids.size():
-				var eid = enemy_ids[i]
+				var eid = enemy_ids[i].get("id", "")
 				var ed = enemy_db.get_enemy(eid)
 				var ename = ed.name if ed else eid
 				var iid = "endless_battle_%d_%d" % [layer, i]

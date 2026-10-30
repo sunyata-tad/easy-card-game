@@ -1,0 +1,9 @@
+{
+    "id": "elite_bandit_assassin",
+    "name": "强盗与暗影刺客",
+    "type": "elite",
+    "enemies": [
+        {"id": "强盗", "x": 75, "y": 139},
+        {"id": "暗影刺客", "x": 185, "y": 139}
+    ]
+}

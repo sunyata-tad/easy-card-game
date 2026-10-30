@@ -1,0 +1,9 @@
+{
+    "id": "elite_stone_corrupt",
+    "name": "石甲与腐化",
+    "type": "elite",
+    "enemies": [
+        {"id": "石甲卫兵", "x": 75, "y": 139},
+        {"id": "腐化法师", "x": 185, "y": 139}
+    ]
+}

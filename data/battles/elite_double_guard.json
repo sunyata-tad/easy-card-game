@@ -1,0 +1,9 @@
+{
+    "id": "elite_double_guard",
+    "name": "双守卫",
+    "type": "elite",
+    "enemies": [
+        {"id": "守卫", "x": 75, "y": 139},
+        {"id": "守卫", "x": 185, "y": 139}
+    ]
+}

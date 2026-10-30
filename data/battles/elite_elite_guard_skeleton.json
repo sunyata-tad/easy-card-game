@@ -1,0 +1,9 @@
+{
+    "id": "elite_elite_guard_skeleton",
+    "name": "精英守卫与骷髅",
+    "type": "elite",
+    "enemies": [
+        {"id": "精英守卫", "x": 75, "y": 139},
+        {"id": "骷髅战士", "x": 185, "y": 139}
+    ]
+}
