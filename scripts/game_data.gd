@@ -82,34 +82,6 @@ func get_relic_ids() -> Array:
 func get_deck() -> Array:
 	return player_deck.duplicate()
 
-## 升级指定索引的卡牌（增加伤害/护甲值）
-## [未调用] 升级牌组中指定位置的卡。若已实现调用方，请删除此标记注释。
-func upgrade_card_at_index(card_index: int, increase: int = 3) -> bool:
-	if card_index < 0 or card_index >= player_deck.size():
-		return false
-	
-	var card = player_deck[card_index]
-	var upgraded = false
-	
-	for effect in card.effects:
-		var effect_type = effect.get("effect_type", "")
-		var base_stat = effect.get("base_stat", "")
-		
-		if effect_type == "damage" or effect_type == "block":
-			if base_stat != "":
-				var current_multiplier = effect.get("multiplier", 1.0)
-				effect.multiplier = current_multiplier + 0.5
-			else:
-				effect.value = effect.get("value", 0) + increase
-			upgraded = true
-	
-	if upgraded:
-		card.is_upgraded = true
-		if card.name.find("+") == -1:
-			card.name = card.name + "+"
-		deck_changed.emit(player_deck)
-	
-	return upgraded
 
 func add_card_to_deck(card: CardData) -> void:
 	player_deck.append(card.duplicate())
@@ -128,23 +100,11 @@ func take_damage(amount: int) -> void:
 	player_current_hp = maxi(player_current_hp - amount, 0)
 	hp_changed.emit(player_current_hp, player_max_hp)
 
-## [未调用] 增加最大血量。若已实现调用方，请删除此标记注释。
-func increase_max_hp(amount: int) -> void:
-	player_max_hp += amount
-	player_current_hp += amount
-	hp_changed.emit(player_current_hp, player_max_hp)
 
 func add_gold(amount: int) -> void:
 	gold += amount
 	gold_changed.emit(gold)
 
-## [未调用] 消耗金币。若已实现调用方，请删除此标记注释。
-func spend_gold(amount: int) -> bool:
-	if gold >= amount:
-		gold -= amount
-		gold_changed.emit(gold)
-		return true
-	return false
 
 ## 记录战斗统计
 func record_battle_won() -> void:
@@ -165,49 +125,6 @@ func get_battle_stats() -> Dictionary:
 		"max_hp": player_max_hp
 	}
 
-## [未调用] 玩家是否存活。若已实现调用方，请删除此标记注释。
-func is_player_alive() -> bool:
-	return player_current_hp > 0
-
-## 牌组内标签检索
-## [未调用] 按标签筛选牌组。若已实现调用方，请删除此标记注释。
-func get_cards_in_deck_by_tag(tag: String) -> Array:
-	var result: Array = []
-	for card in player_deck:
-		if card.has_tag(tag):
-			result.append(card)
-	return result
-
-## [未调用] 按任意标签筛选牌组。若已实现调用方，请删除此标记注释。
-func get_cards_in_deck_by_any_tags(tags: Array) -> Array:
-	var result: Array = []
-	for card in player_deck:
-		if card.has_any_tag(tags):
-			result.append(card)
-	return result
-
-## [未调用] 按全部标签筛选牌组。若已实现调用方，请删除此标记注释。
-func get_cards_in_deck_by_all_tags(tags: Array) -> Array:
-	var result: Array = []
-	for card in player_deck:
-		if card.has_all_tags(tags):
-			result.append(card)
-	return result
-
-## [未调用] 统计牌组中指定标签数量。若已实现调用方，请删除此标记注释。
-func count_cards_with_tag(tag: String) -> int:
-	var count = 0
-	for card in player_deck:
-		if card.has_tag(tag):
-			count += 1
-	return count
-
-## [未调用] 牌组中是否有指定标签的卡。若已实现调用方，请删除此标记注释。
-func has_card_with_tag(tag: String) -> bool:
-	for card in player_deck:
-		if card.has_tag(tag):
-			return true
-	return false
 
 ## 获取升到下一级所需经验值（公式：等级 × 100）
 func get_exp_for_next_level() -> int:

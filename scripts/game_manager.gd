@@ -180,14 +180,3 @@ func go_to_game_over(stats: Dictionary = {}) -> void:
 	var data = {"stats": stats}
 	change_scene(GameScene.GAME_OVER, data)
 
-## [未调用] 重新开始游戏。若已实现调用方，请删除此标记注释。
-func restart_game() -> void:
-	go_to_main_menu()
-
-## [未调用] 获取当前场景类型。若已实现调用方，请删除此标记注释。
-func get_current_scene_type() -> int:
-	return current_scene_type
-
-## [未调用] 是否在战斗中。若已实现调用方，请删除此标记注释。
-func is_in_battle() -> bool:
-	return current_scene_type == GameScene.BATTLE

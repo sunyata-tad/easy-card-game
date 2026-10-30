@@ -75,27 +75,6 @@ func delete_save() -> void:
 	if has_save():
 		DirAccess.remove_absolute(SAVE_PATH)
 
-## 获取存档摘要信息（用于 UI 显示）
-## [未调用] 获取存档信息。若已实现调用方，请删除此标记注释。
-func get_save_info() -> Dictionary:
-	if not has_save():
-		return {"exists": false}
-	
-	var save_data := load_game()
-	if save_data.is_empty():
-		return {"exists": false}
-	
-	var timestamp = save_data.get("timestamp", 0)
-	var datetime := Time.get_datetime_dict_from_unix_time(timestamp)
-	
-	return {
-		"exists": true,
-		"progress": save_data.get("progress", GameProgress.NONE),
-		"timestamp": timestamp,
-		"datetime": datetime,
-		"battles_won": save_data.get("game_data", {}).get("battles_won", 0),
-		"player_hp": save_data.get("game_data", {}).get("player_current_hp", 0)
-	}
 
 ## 序列化 GameData 的当前状态
 func _serialize_game_data() -> Dictionary:
@@ -226,20 +205,3 @@ func save_before_battle(enemy_id: String, map_id: String = "endless", endless_la
 
 func get_cached_map_state() -> Dictionary:
 	return _cached_map_state
-
-## [未调用] 保存游戏结束。若已实现调用方，请删除此标记注释。
-func save_game_over() -> bool:
-	return save_game(GameProgress.GAME_OVER)
-
-## 获取进度描述文字（用于 UI 显示）
-## [未调用] 获取进度描述。若已实现调用方，请删除此标记注释。
-func get_progress_description(progress: int) -> String:
-	match progress:
-		GameProgress.IN_MAP:
-			return "探索地图"
-		GameProgress.IN_BATTLE:
-			return "战斗中"
-		GameProgress.GAME_OVER:
-			return "游戏结束"
-		_:
-			return "未知"
