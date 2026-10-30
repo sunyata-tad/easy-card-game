@@ -453,7 +453,8 @@ func update_enemy_display(enemies: Array) -> void:
 	if enemies.is_empty():
 		return
 	
-	# 蜂窝式位置分布算法：cols=ceil(√N)，每列均匀分配，偶数列错位半个身位
+	# 蜂窝式位置分布算法：cols=ceil(√N)，每列均匀分配
+	# 错位规则：偶数列与前一列角色数相同时错位半个身位，不同时居中对齐
 	var col_counts := _distribute_to_columns(enemies.size())
 	var col_sep := 36  # 同列间距（=骰子栏高28+间距8，骰子栏在角色上方不遮挡同列下方）
 	var cols: Array = []
@@ -461,8 +462,8 @@ func update_enemy_display(enemies: Array) -> void:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", col_sep)
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
-		# 偶数列（0-indexed: 1,3,5...）顶部加 spacer 实现蜂窝错位
-		if c % 2 == 1:
+		# 偶数列（0-indexed: 1,3,5...）与前一列角色数相同时，加 spacer 蜂窝错位
+		if c % 2 == 1 and col_counts[c] == col_counts[c - 1]:
 			var spacer := Control.new()
 			spacer.custom_minimum_size = Vector2(0, 54)  # (角色高72+间距36)/2
 			col.add_child(spacer)
@@ -487,7 +488,7 @@ func update_enemy_display(enemies: Array) -> void:
 
 
 ## 蜂窝式分布算法：根据角色数 N 计算每列角色数。
-## cols=ceil(√N)，base=N//cols，extra=N%cols 对称分配（两端优先，奇数余数给偏左中间列）。
+## cols=ceil(√N)（最多3列，超出增加每列角色数），base=N//cols，extra=N%cols 对称分配。
 ## 返回每列角色数数组，如 N=5→[2,1,2]，N=8→[3,2,3]。
 func _distribute_to_columns(n: int) -> Array:
 	if n <= 0:
@@ -495,6 +496,10 @@ func _distribute_to_columns(n: int) -> Array:
 	var cols := ceili(sqrt(float(n)))
 	if cols < 1:
 		cols = 1
+	# 限定最多3列（区域宽度约束），超出时增加每列角色数
+	var max_cols := 3
+	if cols > max_cols:
+		cols = max_cols
 	var base := n / cols
 	var extra := n % cols
 	var counts: Array = []

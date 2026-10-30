@@ -232,13 +232,13 @@ func _verify() -> void:
 		var dist = ui._distribute_to_columns(n)
 		var exp = expected[n]
 		_check(str(dist) == str(exp), "N=%d 分布=%s (期望%s)" % [n, str(dist), str(exp)])
-	# 验证2敌人分2列（横向排列）
+	# 验证2敌人分2列（横向排列），N=2→[1,1] 角色数相同应有spacer
 	var enemy_area2 = root.get_node_or_null("Background/EnemyArea")
 	if enemy_area2:
 		var col_count = enemy_area2.get_child_count()
 		_log("EnemyArea 列数: %d" % col_count)
 		_check(col_count == 2, "2敌人分2列(横向排列)")
-		# 验证偶数列（第1列）有spacer（蜂窝错位）
+		# N=2→[1,1]：第1列与第0列角色数相同(1==1)，应有蜂窝错位spacer
 		if col_count >= 2:
 			var col1 = enemy_area2.get_child(1)
 			var has_spacer = false
@@ -246,7 +246,7 @@ func _verify() -> void:
 				if child is Control and child.custom_minimum_size.y == 54:
 					has_spacer = true
 					break
-			_check(has_spacer, "第1列(偶数列)有蜂窝错位spacer")
+			_check(has_spacer, "N=2 [1,1] 第1列与第0列相同→有错位spacer")
 
 func _finish() -> void:
 	_log("\n=== 验证结束 ===")
