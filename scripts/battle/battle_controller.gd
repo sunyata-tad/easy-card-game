@@ -733,6 +733,9 @@ func _resolve_all_plays() -> void:
 			if used.has(j):
 				continue
 			if _is_clash_pair(play_a, _pending_plays[j]):
+				# 双方都无伤害不进入对拼流程，各自按速度单独结算
+				if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(_pending_plays[j].card) == 0:
+					continue
 				clash_pairs.append([play_a, _pending_plays[j]])
 				used[i] = true
 				used[j] = true
@@ -755,6 +758,9 @@ func _resolve_all_plays() -> void:
 					continue
 				var play_b = unlinked[j]
 				if _is_intercept_pair(play_a, play_b):
+					# 双方都无伤害不拦截（无抵消意义）
+					if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(play_b.card) == 0:
+						continue
 					play_b.target = play_a.source
 					clash_pairs.append([play_a, play_b])
 					intercept_used[i] = true
@@ -763,6 +769,8 @@ func _resolve_all_plays() -> void:
 					print("[CLASH] intercept: %s(spd=%d) intercepts %s(spd=%d)" % [play_a.card.name, play_a.speed, play_b.card.name, play_b.speed])
 					break
 				elif _is_intercept_pair(play_b, play_a):
+					if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(play_b.card) == 0:
+						continue
 					play_a.target = play_b.source
 					clash_pairs.append([play_b, play_a])
 					intercept_used[i] = true
@@ -780,7 +788,7 @@ func _resolve_all_plays() -> void:
 		var pb = pair[1]
 		print("[CLASH] pair: %s(dmg=%d,spd=%d,is_player=%d) vs %s(dmg=%d,spd=%d,is_player=%d)" % [pa.card.name, _extract_damage_value(pa.card), pa.speed, int(pa.is_player), pb.card.name, _extract_damage_value(pb.card), pb.speed, int(pb.is_player)])
 	for play in unlinked:
-		print("[CLASH] unlinked: %s(dmg=%d,spd=%d,is_player=%d target_dice=%s)" % [play.card.name, _extract_damage_value(play.card), play.speed, play.is_player, str(play.target_dice)])
+		print("[CLASH] unlinked: %s(dmg=%d,spd=%d,is_player=%d target_dice=%s)" % [play.card.name, _extract_damage_value(play.card), play.speed, int(play.is_player), str(play.target_dice)])
 	# 2. 构建执行列表（对拼对+未连线），按最高速度↓排序
 	var exec_list: Array = []
 	for pair in clash_pairs:
@@ -898,9 +906,13 @@ func _resolve_clash_pair(play_a: Dictionary, play_b: Dictionary) -> void:
 	elif dmg_b > dmg_a:
 		actual_dmg_b = dmg_b - dmg_a
 	print("[CLASH] resolve: %s(dmg=%d→%d) vs %s(dmg=%d→%d)" % [play_a.card.name, dmg_a, actual_dmg_a, play_b.card.name, dmg_b, actual_dmg_b])
-	# 按速度排序执行（速度高先展示），但伤害已抵消
+	# 执行顺序：一方无伤害时先结算无伤害方效果，再结算有伤害方伤害；双方都有伤害按速度排序
 	var ordered: Array = [play_a, play_b]
-	if play_b.speed > play_a.speed:
+	if dmg_a == 0 and dmg_b > 0:
+		ordered = [play_a, play_b]
+	elif dmg_b == 0 and dmg_a > 0:
+		ordered = [play_b, play_a]
+	elif play_b.speed > play_a.speed:
 		ordered = [play_b, play_a]
 	var overrides = {play_a: actual_dmg_a, play_b: actual_dmg_b}
 	for play in ordered:

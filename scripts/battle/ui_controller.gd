@@ -829,7 +829,7 @@ func _update_dice_target_arrow(player_slot: int) -> void:
 	var enemy_nodes: Array = enemy_bar.get("nodes", [])
 	if target_ref.slot_index >= enemy_nodes.size() or not is_instance_valid(enemy_nodes[target_ref.slot_index]):
 		return
-	# 创建箭头
+	# 创建箭头（DragArrow 默认蓝色=友方）
 	var arrow = DragArrow.new()
 	root_node.add_child(arrow)
 	var start_pos = _dice_nodes[player_slot].global_position + _dice_nodes[player_slot].size * 0.5
@@ -837,6 +837,17 @@ func _update_dice_target_arrow(player_slot: int) -> void:
 	arrow.start_pos = start_pos
 	arrow.end_pos = end_pos
 	arrow.is_visible = true
+	# 对拼中间对指：若敌方骰子也指向此玩家骰子，两箭头在中间对指
+	var enemy_arrows = _enemy_intent_arrows.get(target_ref.enemy_index, [])
+	for ea in enemy_arrows:
+		if not ea or not is_instance_valid(ea):
+			continue
+		if ea.get_meta("player_slot", -1) == player_slot and ea.get_meta("enemy_slot", -1) == target_ref.slot_index:
+			var mid: Vector2 = (start_pos + end_pos) * 0.5
+			arrow.end_pos = mid
+			ea.end_pos = mid
+			ea.queue_redraw()
+			break
 	arrow.queue_redraw()
 	_dice_target_arrows[player_slot] = arrow
 
@@ -1982,7 +1993,18 @@ func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: in
 	arrow.start_pos = start_pos
 	arrow.end_pos = end_pos
 	arrow.is_visible = true
-	arrow.modulate = Color(1.0, 0.4, 0.4, 0.7)  ## 红色调区分敌人意图
+	arrow.set_color(Color(1.0, 0.35, 0.35))  ## 敌方红色
+	arrow.set_meta("enemy_slot", enemy_slot)
+	arrow.set_meta("player_slot", player_slot)
+	# 对拼中间对指：若玩家骰子也指向此敌方骰子，两箭头在中间对指
+	var p_target = _dice_targets[player_slot] if player_slot < _dice_targets.size() else null
+	if p_target != null and p_target.get("enemy_index") == enemy_idx and p_target.get("slot_index") == enemy_slot:
+		var mid: Vector2 = (start_pos + end_pos) * 0.5
+		arrow.end_pos = mid
+		var p_arrow = _dice_target_arrows[player_slot] if player_slot < _dice_target_arrows.size() else null
+		if p_arrow and is_instance_valid(p_arrow):
+			p_arrow.end_pos = mid
+			p_arrow.queue_redraw()
 	arrow.queue_redraw()
 	return arrow
 
