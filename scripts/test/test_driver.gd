@@ -162,6 +162,7 @@ func _cmd_get_state() -> Dictionary:
 							data["dice"].append(null)
 				data["active_dice"] = uc.get("_active_dice_index")
 			data["awaiting_dice_target"] = uc.get("_awaiting_dice_target")
+
 			var dt = uc.get("_dice_targets")
 			if dt:
 				data["dice_targets"] = []

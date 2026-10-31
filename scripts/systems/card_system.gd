@@ -1,5 +1,5 @@
-## 卡牌系统：管理抽牌堆、手牌、弃牌堆、消耗堆四个区域，以及卡牌的抽取、打出、弃置、消耗等操作。
-## 类似杀戮尖塔的卡牌流转体系。
+## 卡牌系统：管理抽牌堆、手牌、消耗堆三个区域，以及卡牌的抽取、打出、消耗等操作。
+## 无弃牌堆模型：打出的牌直接回抽牌堆底部，不经过弃牌堆。
 ## Godot 特色：
 ## - Array 的 .shuffle() 是内置洗牌方法
 ## - .pop_front() / .pop_back() / .push_front() 操作数组头尾（类似 Python 的 deque）
@@ -70,21 +70,26 @@ func draw_cards(count: int) -> Array:
 	
 	return drawn_cards
 
-## 打出手牌中的一张卡牌（带 Exhaust 标签的卡进消耗堆，否则回牌库底部）
+## 打出手牌中的一张卡牌（牌必须在 hand 中）
+## 旧流程/敌人出牌用：从 hand 移除并回收到牌库/消耗堆
 func play_card(card: CardData, target = null) -> bool:
 	if not hand.has(card):
 		return false
-	
 	hand.erase(card)
+	recycle_played_card(card, target)
+	hand_changed.emit(hand)
+	return true
+
+## 回收已打出的卡牌到牌库/消耗堆（不检查 hand，不修改 hand）
+## 新流程玩家结算用：装载到骰子阶段已从 hand 移除，结算阶段调用此方法回收
+func recycle_played_card(card: CardData, target = null) -> void:
 	if card.has_tag("Exhaust"):
 		exhaust_pile.append(card)
 		card_exhausted.emit(card)
 	else:
 		draw_pile.append(card)
 	card_played.emit(card, target)
-	hand_changed.emit(hand)
 	_emit_deck_count()
-	return true
 
 
 ## 弃置全部手牌（回牌库底部）
@@ -116,7 +121,7 @@ func move_hand_to_draw_pile(card: CardData, to_top: bool = false) -> void:
 		hand_changed.emit(hand)
 		_emit_deck_count()
 
-## 将牌库中的一张牌移回手牌（用于"墓地回手"类效果，新模型中从牌库取）
+## 将牌库中的一张牌移回手牌（用于"牌库回手"类效果）
 func move_discard_to_hand(card: CardData) -> void:
 	if draw_pile.has(card):
 		draw_pile.erase(card)
@@ -144,24 +149,6 @@ func search_and_draw(card_id: String) -> CardData:
 		return card
 	return null
 
-## 在牌库中按 id 搜索卡牌（不取出）
-func search_discard_pile(card_id: String) -> CardData:
-	for i in draw_pile.size():
-		if draw_pile[i].id == card_id:
-			return draw_pile[i]
-	return null
-
-## 从牌库搜索并抽取指定 id 的卡牌到手牌
-func search_discard_and_draw(card_id: String) -> CardData:
-	var card = search_discard_pile(card_id)
-	if card != null:
-		draw_pile.erase(card)
-		hand.append(card)
-		card_drawn.emit(card)
-		hand_changed.emit(hand)
-		_emit_deck_count()
-		return card
-	return null
 
 ## 获取手牌副本（防止外部直接修改内部数组）
 func get_hand() -> Array:
@@ -191,25 +178,6 @@ func search_draw_by_tag(tag: String) -> CardData:
 ## 从抽牌堆按标签搜索并抽取卡牌到手牌
 func search_and_draw_by_tag(tag: String) -> CardData:
 	var card = search_draw_by_tag(tag)
-	if card != null:
-		draw_pile.erase(card)
-		hand.append(card)
-		card_drawn.emit(card)
-		hand_changed.emit(hand)
-		_emit_deck_count()
-		return card
-	return null
-
-## 在牌库中按标签搜索卡牌
-func search_discard_by_tag(tag: String) -> CardData:
-	for i in draw_pile.size():
-		if draw_pile[i].has_tag(tag):
-			return draw_pile[i]
-	return null
-
-## 从牌库按标签搜索并抽取卡牌到手牌
-func search_discard_and_draw_by_tag(tag: String) -> CardData:
-	var card = search_discard_by_tag(tag)
 	if card != null:
 		draw_pile.erase(card)
 		hand.append(card)
@@ -256,16 +224,6 @@ func discard_specific_card(card: CardData) -> bool:
 	return true
 
 
-## 回合结束时弃置超出上限的手牌（回牌库底部）
-func end_turn_discard() -> void:
-	while hand.size() > max_hand_size:
-		var card = hand.pop_back()
-		draw_pile.append(card)
-		card_discarded.emit(card)
-	
-	hand_changed.emit(hand)
-	_emit_deck_count()
-
-## 手动将弃牌堆洗回抽牌堆（新模型中打出已回牌库，此操作无需执行）
+## 手动将弃牌堆洗回抽牌堆（无弃牌堆模型，此操作无需执行）
 func manual_shuffle_discard_to_draw() -> void:
 	pass

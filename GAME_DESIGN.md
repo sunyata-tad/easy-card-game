@@ -328,29 +328,26 @@ INIT → DRAW_PHASE → PLAYER_TURN → RESOLVING → ENEMY_TURN → TURN_END，
 
 ### 10.3 卡牌打出流程（已实现）
 
-原「飞到目标 + 淡出」改为**三段式**，让玩家看清自己打出了什么牌、牌去了哪里：
+卡牌通过「装载到骰子 → 骰子结算时统一回收」的流程打出，无弃牌堆，打出的牌直接回 draw_pile 底部：
 
 ```
-手牌位置 → ① 飞向屏幕中央(0.2s) → ② 悬停结算(0.3s，RESOLVING 状态展示) → ③ 飞向弃牌堆(0.2s) 淡出消散
-                                          └ 效果在此同步结算（弃牌堆计数即时 +1）
+手牌位置 → 装载到骰子槽位(load_card_to_dice) → 骰子结算时 _resolve_all_plays 统一处理
+  → show_resolve_animation 展示卡牌本体 + 效果标注 → 执行效果 → recycle_played_card 回 draw_pile 底部
 ```
 
-- `CardUI.fly_to_center()` / `fly_to_discard(target_center)`：两段 tween（await 风格）
-- `BattleController.play_card_with_animation()`：编排三段时序，`await play_card()` 期间卡牌悬停中央
-- `UIController.detach_card_node()` / `reattach_card_node()`：打出前把节点从手牌映射摘出（**不释放**），
-  避免 `hand_changed` 重排时 `queue_free` 打断动画；打出失败时 reattach + 复位
-- `UIController.get_discard_pile_global_pos()`：读取 `DeckInfo/DiscardPile` 作为飞行终点
+- `CardSystem.recycle_played_card(card, target)`：不检查 hand 是否持有，直接将牌放回 draw_pile 底部（防止吞牌）
+- `BattleController._resolve_all_plays()`：按速度排序结算所有打出的牌；**无论是否结算效果**（目标已死等跳过情况），每张牌都必须回收
+- `UIController.show_resolve_animation()`：结算时显示卡牌本体 + 来源效果标注；reparent 后 size 可能为 0，已加防护（size < 1 时用 `get_combined_minimum_size()`）
+- `UIController._on_card_drag_ended()`：即使 `is_dragging=false`（选中→瞄准→释放路径）也先检查目标并装载到骰子，修复攻击卡被吞问题
 - 健壮性：`CardUI.is_playing_animation` 标志在飞行期间置 `true`，阻止悬停放大动画与飞行 scale 竞争
-- **弃牌动画（2026-08-12）**：弃牌（弃牌攻击 / 回合末弃牌）复用 `fly_to_discard()`，直接缩小飞向弃牌堆，
-  **跳过** ①② 两段（不飞中央、不悬停），避免与打牌流程混淆；由 `BattleController._discard_card_with_animation()` 统一处理
+- **无弃牌阶段**：回合结束手牌全保留跨回合（游戏王模式）；`discard_pile` 未使用，`get_discard_pile_count()` 硬返回 0
 
 ### 10.4 边界与后续优化（记录）
 
 | 项 | 现状 | 说明 / 方向 |
 |----|------|------------|
-| 悬停时长 | 0.3s（= RESOLVING 等待） | 可接受；如需更久可在 `play_card` 返回后再补等待，不推荐改状态机节奏 |
-| 弃牌堆计数时序 | 逻辑即时 +1，视觉约 0.5s 后到位 | 保持逻辑优先；严格「消失后同步」需延迟刷新（暂不做，避免侵入同步结算） |
-| Exhaust 消耗卡终点 | 统一飞弃牌堆位置 | 当前 5 卡均无 Exhaust 标签、`DeckInfo` 无消耗堆显示；未来需单独定义终点 |
+| 结算时序 | 先执行效果后回收牌到牌库 | 单张牌不会抽到自己；后结算的牌能抽到先结算回收的牌 |
+| Exhaust 消耗卡终点 | 统一回 draw_pile | 当前 5 卡均无 Exhaust 标签；未来需单独定义消耗机制 |
 | buff tick / 敌人意图 | 不弹字（`_apply_tick_effect`、敌人 defend/buff 直接走单位方法） | 克制原则，保持战场信息不过载 |
 | 死代码 `player_ui.gd` | 未被 `BattleScene.tscn` 引用（PlayerArea 无脚本） | 本次未清理，待后续剪枝 |
 

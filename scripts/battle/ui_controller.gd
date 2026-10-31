@@ -413,6 +413,9 @@ func _reclaim_card_node_from_dice(card: CardData) -> Control:
 			_dice_card_nodes[i] = null
 			_dice_cards[i] = null
 			_dice_targets[i] = null
+			if _awaiting_dice_target == i:
+				_awaiting_dice_target = -1
+				_unhighlight_enemy_dice()
 			_update_dice_target_arrow(i)
 			node.reparent(hand_container, false)
 			node.visible = true
@@ -596,6 +599,7 @@ func _position_bar_above(bar: HBoxContainer, target: Control) -> void:
 
 ## B4: 创建玩家骰子栏（按速度降序排列便于对比）
 func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
+
 	_dice_speeds = speeds.duplicate()
 	_dice_speeds.sort()
 	_dice_speeds.reverse()
@@ -609,7 +613,8 @@ func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
 	_dice_card_nodes.resize(slots)
 	_dice_nodes.clear()
 	_active_dice_index = -1
-
+	_awaiting_dice_target = -1
+	_unhighlight_enemy_dice()
 	if _dice_bar and is_instance_valid(_dice_bar):
 		_dice_bar.queue_free()
 	_dice_bar = HBoxContainer.new()
@@ -690,7 +695,12 @@ func _on_dice_input(event: InputEvent, index: int, is_enemy: bool, enemy_idx: in
 		if is_enemy:
 			# 等待选敌方骰子作为对拼目标
 			if _awaiting_dice_target >= 0:
-				_set_dice_target(_awaiting_dice_target, enemy_idx, index)
+				# 残留状态清除：如果对应骰子无卡牌，说明状态过期
+				if _awaiting_dice_target >= _dice_cards.size() or _dice_cards[_awaiting_dice_target] == null:
+					_awaiting_dice_target = -1
+					_unhighlight_enemy_dice()
+				else:
+					_set_dice_target(_awaiting_dice_target, enemy_idx, index)
 			return
 		var node = _dice_nodes[index]
 		if _active_dice_index == index:
@@ -712,9 +722,12 @@ func _on_dice_input(event: InputEvent, index: int, is_enemy: bool, enemy_idx: in
 ## B4: 取消骰子选中并隐藏手牌（点击空白/再次点击骰子/阶段切换时调用）
 ## 设计意图：解除骰子选中是原因，手牌消失是结果
 func deactivate_dice_and_hide_hand() -> void:
+
 	if _active_dice_index >= 0 and _active_dice_index < _dice_nodes.size():
 		_apply_dice_style(_dice_nodes[_active_dice_index], false, _dice_cards[_active_dice_index] != null)
 	_active_dice_index = -1
+	_awaiting_dice_target = -1
+	_unhighlight_enemy_dice()
 	set_hand_visible(false)
 
 ## B4: 是否有激活的骰子（等待装载）
@@ -723,6 +736,7 @@ func has_active_dice() -> bool:
 
 ## B4: 装载卡牌到骰子（由出牌流程调用，含飞入动画）
 func load_card_to_dice(card: CardData, card_node = null) -> bool:
+
 	if _active_dice_index < 0 or _active_dice_index >= _dice_cards.size():
 		return false
 	if _dice_cards[_active_dice_index] != null:
@@ -762,8 +776,28 @@ func load_card_to_dice(card: CardData, card_node = null) -> bool:
 	# 需要指向的卡牌：进入选敌方骰子模式
 	if card.target_type == "single_enemy":
 		_awaiting_dice_target = dice_index
-		show_state_message("选择要对拼的敌方骰子", 1.5)
+
+		show_state_message("请点击一个敌方骰子作为对拼目标", 3.0)
+		_highlight_enemy_dice_for_targeting()
 	return true
+
+## 高亮敌方骰子提示选择目标
+func _highlight_enemy_dice_for_targeting() -> void:
+	for enemy_idx in _enemy_dice_bars.keys():
+		var bar_data = _enemy_dice_bars[enemy_idx]
+		var nodes: Array = bar_data.get("nodes", [])
+		for node in nodes:
+			if node and is_instance_valid(node):
+				node.modulate = Color(1.2, 1.0, 0.6)  ## 金色高亮
+
+## 取消敌方骰子高亮
+func _unhighlight_enemy_dice() -> void:
+	for enemy_idx in _enemy_dice_bars.keys():
+		var bar_data = _enemy_dice_bars[enemy_idx]
+		var nodes: Array = bar_data.get("nodes", [])
+		for node in nodes:
+			if node and is_instance_valid(node):
+				node.modulate = Color.WHITE
 
 ## 设置玩家骰子的对拼指向（玩家骰子→敌方骰子连线）
 func _set_dice_target(player_slot: int, enemy_idx: int, enemy_slot: int) -> void:
@@ -771,6 +805,7 @@ func _set_dice_target(player_slot: int, enemy_idx: int, enemy_slot: int) -> void
 		return
 	_dice_targets[player_slot] = {"is_player": false, "enemy_index": enemy_idx, "slot_index": enemy_slot}
 	_awaiting_dice_target = -1
+	_unhighlight_enemy_dice()
 	_update_dice_target_arrow(player_slot)
 	show_state_message("", 0.1)
 
@@ -856,6 +891,8 @@ func _unload_dice_card(index: int, is_enemy: bool, enemy_idx: int) -> void:
 			bc.ui_controller.update_hand_display(bc.card_system.get_hand())
 	_dice_cards[index] = null
 	_dice_targets[index] = null
+	_awaiting_dice_target = -1
+	_unhighlight_enemy_dice()
 	_update_dice_target_arrow(index)
 	_update_dice_display(index, false, -1)
 
@@ -988,6 +1025,18 @@ func _shake_card(card_node: Control) -> void:
 func _show_state_hint(text: String) -> void:
 	show_state_message(text, 1.0)
 
+## 检查是否有攻击卡未选择对拼目标（single_enemy 卡的 _dice_targets 为空）
+func has_unresolved_dice_targets() -> bool:
+	for i in _dice_cards.size():
+		var card: CardData = _dice_cards[i]
+		if card == null:
+			continue
+		if card.target_type == "single_enemy":
+			var td = _dice_targets[i] if i < _dice_targets.size() else null
+			if td == null:
+				return true
+	return false
+
 ## B4: 获取玩家装载的出牌列表
 func get_loaded_plays() -> Array:
 	var plays: Array = []
@@ -1031,6 +1080,8 @@ func clear_dice_card_nodes() -> void:
 			node.queue_free()
 	_dice_cards.clear()
 	_dice_targets.clear()
+	_awaiting_dice_target = -1
+	_unhighlight_enemy_dice()
 	for arrow in _dice_target_arrows:
 		if arrow and is_instance_valid(arrow):
 			arrow.queue_free()
@@ -1884,6 +1935,9 @@ func _create_source_panel(src_texts: Array) -> PanelContainer:
 func show_enemy_intent(enemy_idx: int, plays: Array) -> void:
 	# 先清除该敌人旧的意图箭头
 	_clear_enemy_intent_arrows(enemy_idx)
+	# 等待两帧让骰子栏布局完成后再创建箭头，避免global_position为(0,0)
+	await root_node.get_tree().process_frame
+	await root_node.get_tree().process_frame
 	var arrows: Array = []
 	for play in plays:
 		var td = play.get("target_dice", null)

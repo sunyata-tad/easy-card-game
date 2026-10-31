@@ -846,7 +846,13 @@ func _start_group_battle(enemy_ids: Array, layer: int) -> void:
 		return
 	
 	# 保存战斗前存档（使用第一个敌人ID作为标识）
-	var primary_id = enemy_ids[0] if enemy_ids.size() > 0 else ""
+	var primary_id = ""
+	if enemy_ids.size() > 0:
+		var first = enemy_ids[0]
+		if first is String:
+			primary_id = first
+		elif first is Dictionary:
+			primary_id = first.get("id", "")
 	var save_map_id = "test" if map_controller.test_mode else "endless"
 	if map_controller.endless_mode:
 		SaveManager.save_before_battle(primary_id, save_map_id, layer, map_controller.test_mode, map_controller.is_boss_layer(layer))

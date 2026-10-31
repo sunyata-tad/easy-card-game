@@ -59,7 +59,6 @@ func _process(delta: float) -> void:
 					_log("  scene script: %s" % bc_node.get_script().resource_path)
 					var bc = bc_node.get("battle_controller")
 					if bc:
-						_log("  use_new_flow: %s" % str(bc.use_new_flow))
 						_log("  state: %s" % bc.state_machine.get_state_name(bc.state_machine.current_state))
 						_log("  player hp: %d/%d" % [bc.player_manager.current_hp, bc.player_manager.max_hp])
 						_log("  player energy: %d/%d" % [bc.player_manager.energy, bc.player_manager.max_energy])

@@ -72,14 +72,13 @@ def start():
     print(json.dumps({"success": True, "pid": proc.pid, "log": str(LOG_FILE)}, ensure_ascii=False))
 
 def stop():
+    # 只杀 game_cli 启动的进程树（/T 杀子进程），绝不杀编辑器
     if PID_FILE.exists():
         pid = int(PID_FILE.read_text().strip())
-        try:
-            os.kill(pid, 15)
-            print(json.dumps({"success": True, "msg": "已停止", "pid": pid}, ensure_ascii=False))
-        except (OSError, ProcessLookupError):
-            print(json.dumps({"success": False, "error": "进程不存在"}, ensure_ascii=False))
+        # /T 杀进程树（console exe 启动的 win64 子进程），/F 强制
+        subprocess.run(f"taskkill /F /T /PID {pid}", shell=True, capture_output=True)
         PID_FILE.unlink()
+        print(json.dumps({"success": True, "msg": "已停止测试进程", "pid": pid}, ensure_ascii=False))
     else:
         print(json.dumps({"success": False, "error": "无 PID 文件"}, ensure_ascii=False))
 

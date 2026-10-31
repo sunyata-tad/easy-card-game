@@ -36,7 +36,7 @@ func _process(delta: float) -> void:
 				var root = GameManager.current_scene
 				var bc = root.get("battle_controller")
 				if bc:
-					bc.use_new_flow = true
+
 					bc.is_first_turn = true
 					bc.state_machine.change_state(StateMachine.BattleState.DRAW_PHASE)
 				_phase = 2
@@ -86,7 +86,7 @@ func _verify_battle(label: String) -> void:
 	if bc == null:
 		_log("FAIL: 未找到 battle_controller")
 		return
-	_log("[%s] use_new_flow=%s" % [label, str(bc.use_new_flow)])
+
 	_log("[%s] 牌库=%d 手牌=%d 弃牌=%d" % [label, bc.card_system.get_draw_pile_count(), bc.card_system.get_hand().size(), bc.card_system.get_discard_pile_count()])
 	_log("[%s] HP=%d/%d 能量=%d/%d speed=%d slots=%d" % [label, bc.player_manager.current_hp, bc.player_manager.max_hp, bc.player_manager.energy, bc.player_manager.max_energy, bc.player_manager.speed, bc.player_manager.slots])
 	_log("[%s] 敌人=%d" % [label, bc.enemy_system.enemies.size()])

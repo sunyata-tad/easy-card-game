@@ -228,11 +228,11 @@ func _resolve_search_draw(effect: Dictionary, source) -> Dictionary:
 	if cs: var card = cs.search_and_draw(effect.get("card_id", "")); return {"success": card != null, "value": 1} if card else {}
 	return {"success": false, "value": 0}
 
-## 从弃牌堆搜索并抽取指定 id 的卡牌到手牌
+## 从牌库搜索并抽取指定 id 的卡牌到手牌（无弃牌堆模型，等价于 search_draw）
 func _resolve_search_discard(effect: Dictionary, source) -> Dictionary:
 	var cs = card_system
 	if not cs and source.has_method("get") and source.get("card_system"): cs = source.card_system
-	if cs: var card = cs.search_discard_and_draw(effect.get("card_id", "")); return {"success": card != null, "value": 1} if card else {}
+	if cs: var card = cs.search_and_draw(effect.get("card_id", "")); return {"success": card != null, "value": 1} if card else {}
 	return {"success": false, "value": 0}
 
 ## 公开的施加 buff 接口
@@ -264,10 +264,10 @@ func _resolve_search_draw_by_tag(effect: Dictionary, source) -> Dictionary:
 		return {"success": card != null, "value": 1}
 	return {"success": false, "value": 0}
 
-## 按标签从弃牌堆搜索并抽取卡牌
+## 按标签从牌库搜索并抽取卡牌（无弃牌堆模型，等价于 search_draw_by_tag）
 func _resolve_search_discard_by_tag(effect: Dictionary, source) -> Dictionary:
 	if card_system:
-		var card = card_system.search_discard_and_draw_by_tag(effect.get("target_tag", ""))
+		var card = card_system.search_and_draw_by_tag(effect.get("target_tag", ""))
 		return {"success": card != null, "value": 1}
 	return {"success": false, "value": 0}
 

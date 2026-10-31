@@ -28,9 +28,7 @@ func _ready() -> void:
 	var enemy_db := EnemyDatabase.new()
 	var enemy := enemy_db.get_enemy("腐化法师")
 	bc.setup_battle(Control.new(), deck, [enemy])
-	bc.use_new_flow = true
-	
-	_log(f, "use_new_flow=%s" % str(bc.use_new_flow))
+
 	_log(f, "玩家 slots=%d speed=%d energy=%d/%d" % [bc.player_manager.slots, bc.player_manager.speed, bc.player_manager.energy, bc.player_manager.max_energy])
 	_log(f, "敌人数量=%d" % bc.enemy_system.enemies.size())
 	

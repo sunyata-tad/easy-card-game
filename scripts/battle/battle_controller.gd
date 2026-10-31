@@ -279,15 +279,17 @@ func _on_enemy_select_phase() -> void:
 			for play in plays:
 				ui_controller.place_enemy_dice_card(enemy_idx, play.slot_index, play.card)
 			# 显示敌人意图连线（需在骰子栏创建之后）
-			ui_controller.show_enemy_intent(enemy_idx, plays)
+			await ui_controller.show_enemy_intent(enemy_idx, plays)
 	if not _check_battle_end_state():
 		state_machine.change_state(StateMachine.BattleState.PLAYER_SELECT)
 
 ## B4: 玩家选牌阶段——骰子已就绪，等待玩家装载卡牌
 func _on_player_select_phase() -> void:
+
 	if ui_controller:
 		ui_controller.set_interactive(true)
 		ui_controller.deactivate_dice_and_hide_hand()
+
 		ui_controller.show_turn_banner("你的回合")
 		ui_controller.reveal_player_dice()
 		ui_controller.show_end_turn_button("回合开始", true)
@@ -299,6 +301,9 @@ func _on_player_select_phase() -> void:
 ## 玩家按下"回合开始"——结算
 func on_turn_start_clicked() -> void:
 	if not state_machine.is_player_select():
+		return
+	if ui_controller and ui_controller.has_unresolved_dice_targets():
+		ui_controller.show_state_message("请先为攻击卡选择对拼目标（点击金色高亮的敌方骰子），或卸载该卡牌", 2.5)
 		return
 	confirm_player_plays()
 
