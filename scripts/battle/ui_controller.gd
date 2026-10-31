@@ -26,10 +26,15 @@ var _dice_cards: Array = []                ## 骰子装载的卡牌数据数组
 var _dice_card_nodes: Array = []           ## 骰子装载的卡牌UI节点数组（保留同一对象）
 var _dice_speeds: Array = []               ## 骰子速度值数组
 var _active_dice_index: int = -1           ## 当前激活的骰子索引（等待装载）
+var _dice_targets: Array = []              ## 玩家骰子指向的敌方骰子（DiceSlotRef或null），索引对应骰子槽位
+var _awaiting_dice_target: int = -1        ## 正在等待选敌方骰子的玩家骰子索引（-1=未等待）
+var _dice_target_arrows: Array = []        ## 玩家骰子指向连线（DragArrow实例或null），索引对应骰子槽位
 
 
 ## 敌人骰子栏 {enemy_idx: {"bar":Node, "nodes":Array, "cards":Array, "speeds":Array}}
 var _enemy_dice_bars: Dictionary = {}
+## 敌人意图连线 {enemy_idx: Array[DragArrow]}，敌人骰子→玩家骰子
+var _enemy_intent_arrows: Dictionary = {}
 
 ## UI 节点引用（从场景中查找获取）
 var hand_container: Node       ## 手牌区域的容器节点
@@ -407,6 +412,8 @@ func _reclaim_card_node_from_dice(card: CardData) -> Control:
 		if node and is_instance_valid(node) and node.get("card_data") == card:
 			_dice_card_nodes[i] = null
 			_dice_cards[i] = null
+			_dice_targets[i] = null
+			_update_dice_target_arrow(i)
 			node.reparent(hand_container, false)
 			node.visible = true
 			node.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -594,6 +601,10 @@ func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
 	_dice_speeds.reverse()
 	_dice_cards.clear()
 	_dice_cards.resize(slots)
+	_dice_targets.clear()
+	_dice_targets.resize(slots)
+	_dice_target_arrows.clear()
+	_dice_target_arrows.resize(slots)
 	_dice_card_nodes.clear()
 	_dice_card_nodes.resize(slots)
 	_dice_nodes.clear()
@@ -677,6 +688,9 @@ func _on_dice_input(event: InputEvent, index: int, is_enemy: bool, enemy_idx: in
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if is_enemy:
+			# 等待选敌方骰子作为对拼目标
+			if _awaiting_dice_target >= 0:
+				_set_dice_target(_awaiting_dice_target, enemy_idx, index)
 			return
 		var node = _dice_nodes[index]
 		if _active_dice_index == index:
@@ -741,7 +755,55 @@ func load_card_to_dice(card: CardData, card_node = null) -> bool:
 			update_hand_display(bc.card_system.get_hand())
 	_apply_dice_style(_dice_nodes[dice_index], false)
 	_active_dice_index = -1
+	# 同步更新 last_hand，防止后续 ensure_cards_layout_state 用过时数据
+	# 触发 _reclaim_card_node_from_dice 回收刚装载到骰子的卡牌（吞牌根因）
+	if bc:
+		last_hand = bc.card_system.get_hand().duplicate()
+	# 需要指向的卡牌：进入选敌方骰子模式
+	if card.target_type == "single_enemy":
+		_awaiting_dice_target = dice_index
+		show_state_message("选择要对拼的敌方骰子", 1.5)
 	return true
+
+## 设置玩家骰子的对拼指向（玩家骰子→敌方骰子连线）
+func _set_dice_target(player_slot: int, enemy_idx: int, enemy_slot: int) -> void:
+	if player_slot < 0 or player_slot >= _dice_targets.size():
+		return
+	_dice_targets[player_slot] = {"is_player": false, "enemy_index": enemy_idx, "slot_index": enemy_slot}
+	_awaiting_dice_target = -1
+	_update_dice_target_arrow(player_slot)
+	show_state_message("", 0.1)
+
+## 更新玩家骰子的对拼连线箭头
+func _update_dice_target_arrow(player_slot: int) -> void:
+	if player_slot < 0 or player_slot >= _dice_target_arrows.size():
+		return
+	# 清除旧箭头
+	var old_arrow = _dice_target_arrows[player_slot]
+	if old_arrow and is_instance_valid(old_arrow):
+		old_arrow.queue_free()
+	_dice_target_arrows[player_slot] = null
+	var target_ref = _dice_targets[player_slot]
+	if target_ref == null:
+		return
+	if player_slot >= _dice_nodes.size() or not is_instance_valid(_dice_nodes[player_slot]):
+		return
+	var enemy_bar = _enemy_dice_bars.get(target_ref.enemy_index)
+	if enemy_bar == null:
+		return
+	var enemy_nodes: Array = enemy_bar.get("nodes", [])
+	if target_ref.slot_index >= enemy_nodes.size() or not is_instance_valid(enemy_nodes[target_ref.slot_index]):
+		return
+	# 创建箭头
+	var arrow = DragArrow.new()
+	root_node.add_child(arrow)
+	var start_pos = _dice_nodes[player_slot].global_position + _dice_nodes[player_slot].size * 0.5
+	var end_pos = enemy_nodes[target_ref.slot_index].global_position + enemy_nodes[target_ref.slot_index].size * 0.5
+	arrow.start_pos = start_pos
+	arrow.end_pos = end_pos
+	arrow.is_visible = true
+	arrow.queue_redraw()
+	_dice_target_arrows[player_slot] = arrow
 
 ## B4: 卡牌缩小飞入骰子动画
 func _fly_card_to_dice(card_node: Control, dice_node: Control, dice_index: int) -> void:
@@ -793,6 +855,8 @@ func _unload_dice_card(index: int, is_enemy: bool, enemy_idx: int) -> void:
 		if bc.ui_controller:
 			bc.ui_controller.update_hand_display(bc.card_system.get_hand())
 	_dice_cards[index] = null
+	_dice_targets[index] = null
+	_update_dice_target_arrow(index)
 	_update_dice_display(index, false, -1)
 
 ## B4: 更新骰子显示（仅更新边框装填状态，卡牌悬浮时显示）
@@ -931,14 +995,21 @@ func get_loaded_plays() -> Array:
 		var card: CardData = _dice_cards[i]
 		if card != null:
 			var target = null
+			var target_dice = _dice_targets[i] if i < _dice_targets.size() else null
 			var bc = _get_battle_controller()
 			if bc:
 				if card.target_type == "self":
 					target = bc.player_manager
 				elif card.target_type == "single_enemy":
-					var enemies = bc.enemy_system.get_alive_enemies()
-					target = enemies[0] if enemies.size() > 0 else null
-			plays.append({"card": card, "target": target, "slot_index": i, "speed": _dice_speeds[i] if i < _dice_speeds.size() else 1})
+					if target_dice != null and not target_dice.is_player:
+						var e_idx = target_dice.enemy_index
+						var enemies = bc.enemy_system.get_all_enemies()
+						if e_idx >= 0 and e_idx < enemies.size() and not enemies[e_idx].is_dead:
+							target = enemies[e_idx]
+					if target == null:
+						var alive = bc.enemy_system.get_alive_enemies()
+						target = alive[0] if alive.size() > 0 else null
+			plays.append({"card": card, "target": target, "target_dice": target_dice, "slot_index": i, "speed": _dice_speeds[i] if i < _dice_speeds.size() else 1})
 	return plays
 
 ## B4: 隐藏骰子栏（结算前调用，保留卡牌节点供结算动画复用）
@@ -959,7 +1030,13 @@ func clear_dice_card_nodes() -> void:
 		if node and is_instance_valid(node):
 			node.queue_free()
 	_dice_cards.clear()
+	_dice_targets.clear()
+	for arrow in _dice_target_arrows:
+		if arrow and is_instance_valid(arrow):
+			arrow.queue_free()
+	_dice_target_arrows.clear()
 	_dice_card_nodes.clear()
+	clear_all_enemy_intents()
 	for enemy_idx in _enemy_dice_bars.keys():
 		var bar_data = _enemy_dice_bars[enemy_idx]
 		for cnode in bar_data.get("card_nodes", []):
@@ -1368,15 +1445,21 @@ func _on_card_drag_updated(card: CardData, current_pos: Vector2) -> void:
 		_update_hover_highlight(hover_target)
 
 func _on_card_drag_ended(card: CardData, end_pos: Vector2) -> void:
-	if not is_dragging:
-		return
-	
+	# 即使非拖拽（如选中→瞄准→释放），也先检查目标并装载
 	var target = _get_target_at_position(end_pos)
-	
 	if target:
 		card_dropped.emit(card, target)
 		_clear_drag_state()
-	elif dragging_card and not _card_select_active:
+		return
+	if not is_dragging:
+		# 非拖拽且无目标：恢复卡牌位置
+		if drag_card_node and is_instance_valid(drag_card_node) and drag_card_node.has_method("reset_position"):
+			drag_card_node.reset_position()
+		_clear_drag_state()
+		ensure_cards_layout_state()
+		return
+	# 拖拽释放且无目标
+	if dragging_card and not _card_select_active:
 		var needs_target = dragging_card.target_type == "single_enemy" or dragging_card.target_type == "single_ally"
 		if not needs_target and drag_card_node and drag_card_node.drag_exited_hand:
 			card_played.emit(card, null)
@@ -1671,9 +1754,10 @@ func show_end_turn_button(text: String, enabled: bool) -> void:
 		end_turn_button.text = text
 		end_turn_button.disabled = not enabled
 
-## B4: 卡牌结算动画——显示卡牌本体（真实Card节点）+旁边来源效果标注
-func show_resolve_animation(card: CardData, is_player: bool, sources: Array, slot_index: int, enemy_index: int = -1) -> void:
-	# 获取卡牌节点：玩家从_dice_card_nodes, 敌人从_enemy_dice_bars
+## B4: 卡牌结算动画——卡牌从骰子飞入屏幕中央显示 + 左右来源效果标注
+## sources: {"player": [String...], "enemy": [String...]}
+## 左边面板显示来源于玩家的效果，右边面板显示来源于敌人的效果
+func show_resolve_animation(card: CardData, is_player: bool, sources: Dictionary, slot_index: int, enemy_index: int = -1) -> void:
 	var card_node: Control = null
 	var is_temp = false
 	if is_player and slot_index >= 0 and slot_index < _dice_card_nodes.size():
@@ -1684,7 +1768,6 @@ func show_resolve_animation(card: CardData, is_player: bool, sources: Array, slo
 			if bar_data and slot_index >= 0 and slot_index < bar_data.card_nodes.size():
 				card_node = bar_data.card_nodes[slot_index]
 	if card_node == null or not is_instance_valid(card_node):
-		# 兜底：实例化临时卡牌节点
 		card_node = _create_card_node(card)
 		if card_node:
 			root_node.add_child(card_node)
@@ -1692,80 +1775,162 @@ func show_resolve_animation(card: CardData, is_player: bool, sources: Array, slo
 	if card_node == null or not is_instance_valid(card_node):
 		return
 
-	# 显示卡牌节点在屏幕中央
 	card_node.visible = true
 	card_node.z_index = 500
 	card_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_node.rotation_degrees = 0.0
+	if card_node.size.x < 1 or card_node.size.y < 1:
+		card_node.size = card_node.get_combined_minimum_size()
+	if card_node.size.x < 1 or card_node.size.y < 1:
+		card_node.size = Vector2(160, 210)
 	var vp = root_node.get_viewport_rect().size
-	var card_size = card_node.size * 0.72
-	var card_pos = Vector2(vp.x * 0.5 - card_size.x / 2, 110 if is_player else 360)
-	card_node.global_position = card_pos
+	var card_scale := 0.72
+	var card_size = card_node.size * card_scale
 	card_node.pivot_offset = Vector2(card_node.size.x / 2, card_node.size.y / 2)
-	card_node.scale = Vector2(0.72, 0.72)
+	var desired_pos = Vector2(vp.x * 0.5 - card_size.x / 2, vp.y * 0.5 - card_size.y / 2)
+	var target_gp = desired_pos - (1.0 - card_scale) * card_node.pivot_offset
+
+
+	# 飞入动画起点：卡牌当前位置（骰子上），若无效则从屏幕底部飞入
+	var start_gp = card_node.global_position
+	if start_gp.distance_to(target_gp) < 10:
+		start_gp = Vector2(vp.x * 0.5 - card_node.size.x * 0.075, vp.y + 50)
+	var start_scale = card_node.scale if card_node.scale.x > 0.01 else Vector2(0.15, 0.15)
+	card_node.global_position = start_gp
+	card_node.scale = start_scale
 	card_node.modulate.a = 0.0
 
-	# 旁边来源效果标注面板
-	var src_panel: PanelContainer = null
-	if sources.size() > 0:
-		src_panel = PanelContainer.new()
-		var style = StyleBoxFlat.new()
-		style.bg_color = Color(0.08, 0.09, 0.13, 0.95)
-		style.border_width_left = 2
-		style.border_width_top = 2
-		style.border_width_right = 2
-		style.border_width_bottom = 2
-		style.border_color = Color(0.7, 0.6, 0.3, 0.9)
-		style.set_corner_radius_all(6)
-		style.content_margin_left = 8
-		style.content_margin_top = 6
-		style.content_margin_right = 8
-		style.content_margin_bottom = 6
-		src_panel.add_theme_stylebox_override("panel", style)
-		var src_vbox = VBoxContainer.new()
-		src_vbox.add_theme_constant_override("separation", 4)
-		src_panel.add_child(src_vbox)
-		for src_text in sources:
-			var src_lbl = Label.new()
-			src_lbl.text = src_text
-			src_lbl.add_theme_font_size_override("font_size", 13)
-			src_lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.5))
-			src_vbox.add_child(src_lbl)
-		root_node.add_child(src_panel)
-		src_panel.z_index = 501
-		src_panel.modulate.a = 0.0
-		await root_node.get_tree().process_frame
-		if is_instance_valid(src_panel):
-			var src_size = src_panel.get_combined_minimum_size()
-			src_panel.global_position = Vector2(card_pos.x + card_size.x + 12, card_pos.y)
-			src_panel.size = src_size
+	# 创建来源面板：左=玩家，右=敌人
+	var player_srcs: Array = sources.get("player", [])
+	var enemy_srcs: Array = sources.get("enemy", [])
+	var left_panel := _create_source_panel(player_srcs)
+	var right_panel := _create_source_panel(enemy_srcs)
+	if left_panel:
+		root_node.add_child(left_panel)
+		left_panel.z_index = 501
+		left_panel.modulate.a = 0.0
+	if right_panel:
+		root_node.add_child(right_panel)
+		right_panel.z_index = 501
+		right_panel.modulate.a = 0.0
+	await root_node.get_tree().process_frame
+	if left_panel and is_instance_valid(left_panel):
+		var ls = left_panel.get_combined_minimum_size()
+		left_panel.global_position = Vector2(desired_pos.x - ls.x - 12, desired_pos.y + card_size.y / 2 - ls.y / 2)
+		left_panel.size = ls
+	if right_panel and is_instance_valid(right_panel):
+		var rs = right_panel.get_combined_minimum_size()
+		right_panel.global_position = Vector2(desired_pos.x + card_size.x + 12, desired_pos.y + card_size.y / 2 - rs.y / 2)
+		right_panel.size = rs
 
-	# 淡入显示
+	# 飞入 + 淡入
 	var tw = root_node.create_tween()
-	tw.tween_property(card_node, "modulate:a", 1.0, 0.15)
-	if src_panel and is_instance_valid(src_panel):
-		tw.parallel().tween_property(src_panel, "modulate:a", 1.0, 0.15)
-	tw.tween_interval(0.9)
+	tw.set_parallel(true)
+	tw.tween_property(card_node, "global_position", target_gp, 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(card_node, "scale", Vector2(card_scale, card_scale), 0.3).set_ease(Tween.EASE_OUT)
+	tw.tween_property(card_node, "modulate:a", 1.0, 0.2)
+	if left_panel and is_instance_valid(left_panel):
+		tw.tween_property(left_panel, "modulate:a", 1.0, 0.2)
+	if right_panel and is_instance_valid(right_panel):
+		tw.tween_property(right_panel, "modulate:a", 1.0, 0.2)
+	tw.set_parallel(false)
+	tw.tween_interval(0.8)
 	tw.tween_property(card_node, "modulate:a", 0.0, 0.15)
-	if src_panel and is_instance_valid(src_panel):
-		tw.parallel().tween_property(src_panel, "modulate:a", 0.0, 0.15)
+	if left_panel and is_instance_valid(left_panel):
+		tw.parallel().tween_property(left_panel, "modulate:a", 0.0, 0.15)
+	if right_panel and is_instance_valid(right_panel):
+		tw.parallel().tween_property(right_panel, "modulate:a", 0.0, 0.15)
 	await tw.finished
-	# 清理
 	if is_temp and is_instance_valid(card_node):
 		card_node.queue_free()
 	elif is_instance_valid(card_node):
 		card_node.visible = false
-	if src_panel and is_instance_valid(src_panel):
-		src_panel.queue_free()
+	if left_panel and is_instance_valid(left_panel):
+		left_panel.queue_free()
+	if right_panel and is_instance_valid(right_panel):
+		right_panel.queue_free()
+
+func _create_source_panel(src_texts: Array) -> PanelContainer:
+	if src_texts.is_empty():
+		return null
+	var panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.09, 0.13, 0.95)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.7, 0.6, 0.3, 0.9)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 8
+	style.content_margin_top = 6
+	style.content_margin_right = 8
+	style.content_margin_bottom = 6
+	panel.add_theme_stylebox_override("panel", style)
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	panel.add_child(vbox)
+	for text in src_texts:
+		var lbl = Label.new()
+		lbl.text = text
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.5))
+		vbox.add_child(lbl)
+	return panel
 
 
 ## 显示敌人出牌意图（同时出牌模式下）
 ## 已取消底部意图卡牌显示（不适配多个骰子情形），敌人出牌通过骰子装载的卡牌悬浮预览查看
 func show_enemy_intent(enemy_idx: int, plays: Array) -> void:
-	pass
+	# 先清除该敌人旧的意图箭头
+	_clear_enemy_intent_arrows(enemy_idx)
+	var arrows: Array = []
+	for play in plays:
+		var td = play.get("target_dice", null)
+		if td == null or not td.get("is_player", false):
+			continue
+		var enemy_slot: int = play.slot_index
+		var player_slot: int = td.slot_index
+		var arrow = _create_enemy_intent_arrow(enemy_idx, enemy_slot, player_slot)
+		if arrow:
+			arrows.append(arrow)
+	_enemy_intent_arrows[enemy_idx] = arrows
 
 ## 清除所有敌人意图显示
 func clear_all_enemy_intents() -> void:
-	pass
+	for enemy_idx in _enemy_intent_arrows.keys():
+		_clear_enemy_intent_arrows(enemy_idx)
+	_enemy_intent_arrows.clear()
+
+## 清除指定敌人的意图箭头
+func _clear_enemy_intent_arrows(enemy_idx: int) -> void:
+	var arrows = _enemy_intent_arrows.get(enemy_idx)
+	if arrows:
+		for arrow in arrows:
+			if arrow and is_instance_valid(arrow):
+				arrow.queue_free()
+	_enemy_intent_arrows.erase(enemy_idx)
+
+## 创建敌人骰子→玩家骰子的意图连线
+func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: int) -> DragArrow:
+	var bar_data = _enemy_dice_bars.get(enemy_idx)
+	if bar_data == null:
+		return null
+	var enemy_nodes: Array = bar_data.get("nodes", [])
+	if enemy_slot >= enemy_nodes.size() or not is_instance_valid(enemy_nodes[enemy_slot]):
+		return null
+	if player_slot < 0 or player_slot >= _dice_nodes.size() or not is_instance_valid(_dice_nodes[player_slot]):
+		return null
+	var arrow = DragArrow.new()
+	root_node.add_child(arrow)
+	var start_pos = enemy_nodes[enemy_slot].global_position + enemy_nodes[enemy_slot].size * 0.5
+	var end_pos = _dice_nodes[player_slot].global_position + _dice_nodes[player_slot].size * 0.5
+	arrow.start_pos = start_pos
+	arrow.end_pos = end_pos
+	arrow.is_visible = true
+	arrow.modulate = Color(1.0, 0.4, 0.4, 0.7)  ## 红色调区分敌人意图
+	arrow.queue_redraw()
+	return arrow
 
 ## 更新能量显示（圆点UI：亮=可用, 灰=本回合已用, 暗=不可用）
 func update_energy_display(available: int, maximum: int, used: int = 0) -> void:

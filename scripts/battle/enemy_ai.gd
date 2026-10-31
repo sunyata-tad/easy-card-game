@@ -3,7 +3,7 @@
 class_name EnemyAI
 
 ## 为敌人决定每个槽位的出牌
-## 返回数组：[{card, target, slot_index}, ...]
+## 返回数组：[{card, target, target_dice, slot_index}, ...]
 static func decide_plays(enemy: EnemyUnit, card_system: CardSystem, player_manager: PlayerManager, enemies: Array) -> Array:
 	var plays: Array = []
 	var hand = card_system.get_hand()
@@ -17,8 +17,8 @@ static func decide_plays(enemy: EnemyUnit, card_system: CardSystem, player_manag
 		var best_card = _pick_best_card(hand, enemy, available_energy, enemy.data)
 		if best_card == null:
 			break
-		var target = _pick_target(best_card, enemy, player_manager, enemies)
-		plays.append({"card": best_card, "target": target, "slot_index": slot_index})
+		var target_info = _pick_target(best_card, enemy, player_manager, enemies)
+		plays.append({"card": best_card, "target": target_info.target, "target_dice": target_info.target_dice, "slot_index": slot_index})
 		available_energy -= best_card.cost
 		slots_used += 1
 		hand.erase(best_card)
@@ -101,10 +101,13 @@ static func _score_defense(card: CardData) -> float:
 			return float(effect.get("value", 0))
 	return 0.0
 
-## 选择目标
-static func _pick_target(card: CardData, enemy: EnemyUnit, player_manager: PlayerManager, enemies: Array) -> Variant:
+## 选择目标，返回 {target: 角色, target_dice: 骰子标识或null}
+static func _pick_target(card: CardData, enemy: EnemyUnit, player_manager: PlayerManager, enemies: Array) -> Dictionary:
 	if card.target_type == "self":
-		return enemy
+		return {"target": enemy, "target_dice": null}
 	if card.target_type == "single_enemy":
-		return player_manager
-	return player_manager
+		# 指向玩家随机骰子槽位
+		var player_slots = player_manager.slots
+		var dice_slot = randi() % player_slots if player_slots > 0 else 0
+		return {"target": player_manager, "target_dice": {"is_player": true, "enemy_index": -1, "slot_index": dice_slot}}
+	return {"target": player_manager, "target_dice": null}
