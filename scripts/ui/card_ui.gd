@@ -153,8 +153,7 @@ func _get_display_text() -> String:
 			var stat_value = 0
 			if base_stat == "strength":
 				stat_value = player_manager.get_strength()
-			elif base_stat == "dexterity":
-				stat_value = player_manager.get_dexterity()
+
 			
 			var final_value = int(stat_value * multiplier)
 			

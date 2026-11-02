@@ -8,14 +8,7 @@
 			"buff_type": "buff",
 			"modifier_formula": null
 		},
-		"dexterity": {
-			"name": "敏捷",
-			"symbol": "🛡",
-			"color": "#4DB3FF",
-			"description": "每回合获得 {stacks} 护甲",
-			"buff_type": "buff",
-			"modifier_formula": null
-		},
+
 		"ignore_block": {
 			"name": "破甲",
 			"symbol": "破",
@@ -24,14 +17,7 @@
 			"buff_type": "buff",
 			"modifier_formula": null
 		},
-		"counter_stance": {
-			"name": "招架",
-			"symbol": "架",
-			"color": "#33CCCC",
-			"description": "被攻击时，护甲抵消的伤害反弹给攻击者",
-			"buff_type": "buff",
-			"modifier_formula": null
-		},
+
 		"no_discard": {
 			"name": "不弃",
 			"symbol": "守",

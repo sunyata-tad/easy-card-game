@@ -82,3 +82,28 @@ func _on_damage_taken_redirect(v, ctx):
 		e.take_damage(v)
 	# 玩家本体不再承受该伤害
 	return 0
+## 注册流程级钩子到 BattleController.hook_chain（在 battle_controller 被注入后调用）
+## 涌现点：抽牌数/牌组耗尽/胜利时的效果通过钩子分发，不再硬编码 if is_awakened
+func register_flow_hooks() -> void:
+	if battle_controller == null or battle_controller.hook_chain == null:
+		return
+	if has_relic("immortal_cycle"):
+		battle_controller.hook_chain.register(HookRegistry.HOOK_ON_DRAW_COUNT, _on_draw_count_immortal, 50, "relic_draw_count_immortal")
+		battle_controller.hook_chain.register(HookRegistry.HOOK_ON_DECK_EXHAUSTED, _on_deck_exhausted_immortal, 50, "relic_deck_exhausted_immortal")
+		battle_controller.hook_chain.register(HookRegistry.HOOK_ON_BATTLE_VICTORY, _on_victory_immortal, 50, "relic_victory_immortal")
+
+## 终末轮回效果②：觉醒后每回合抽卡直到手卡≥10
+func _on_draw_count_immortal(v, ctx):
+	if not is_awakened("immortal_cycle"):
+		return v
+	return maxi(int(ctx.get("max_hand_size", 10)) - int(ctx.get("hand_size", 0)), 0)
+
+## 终末轮回效果②：觉醒后失败条件改为"卡组为空时抽卡"
+func _on_deck_exhausted_immortal(_v, ctx):
+	if is_awakened("immortal_cycle"):
+		ctx["should_die"] = true
+
+## 终末轮回效果③：觉醒后战斗结束时生命设为上限50%
+func _on_victory_immortal(_v, ctx):
+	if is_awakened("immortal_cycle"):
+		ctx["hp_set_ratio"] = 0.5

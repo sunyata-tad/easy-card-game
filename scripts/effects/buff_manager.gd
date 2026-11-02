@@ -47,9 +47,7 @@ func _register_buff_hook(buff: BuffData) -> void:
 		"strength":
 			hook_chain.register(HookRegistry.HOOK_CALC_ADD, func(v, _c): return v + buff.stacks, 10, _hook_id("strength"))
 			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "伤害+%d" % buff.stacks if is_src and has_dmg and buff.stacks != 0 else null)
-		"dexterity":
 
-			_register_source_annotation(buff, func(_has_dmg, has_blk, is_src): return "护甲+%d" % buff.stacks if is_src and has_blk and buff.stacks != 0 else null)
 		"weak":
 			hook_chain.register(HookRegistry.HOOK_CALC_FINAL, func(v, _c): return maxi(1, int(v * 0.75)), 20, _hook_id("weak"))
 			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "伤害×0.75" if is_src and has_dmg else null)
@@ -59,11 +57,14 @@ func _register_buff_hook(buff: BuffData) -> void:
 		"ignore_block":
 			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_START, func(v, c): c["ignore_block"] = true; return v, 50, _hook_id("ignore_block"))
 			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "无视格挡" if is_src and has_dmg else null)
-		"counter_stance":
-			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_HIT, func(v, c): if v is int and v > 0: c["counter_damage"] = v; return v, 50, _hook_id("counter_stance"))
-			_register_source_annotation(buff, func(_has_dmg, _has_blk, is_src): return "反击" if is_src else null)
+
 		"no_discard":
 			hook_chain.register(HookRegistry.HOOK_CHECK_DISCARD, func(v, c): c["block_discard"] = true; return v, 100, _hook_id("no_discard"))
+		"after_image":
+			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, func(v, c): c["max_hp_reduction"] = v; return v, 10, _hook_id("after_image"))
+		"thin_burial":
+			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_HIT, func(v, c): c["prevent_target_death"] = true; return v, 60, _hook_id("thin_burial"))
+			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "薄葬" if is_src and has_dmg else null)
 
 ## 注册来源标注回调（与数值钩子分离，新buff注册时一并注册标注）
 func _register_source_annotation(buff: BuffData, generator: Callable) -> void:
@@ -94,6 +95,9 @@ func _unregister_buff_hook(buff_id: String) -> void:
 	hook_chain.unregister(HookRegistry.HOOK_ON_ATTACK_START, _hook_id(buff_id))
 	hook_chain.unregister(HookRegistry.HOOK_ON_ATTACK_HIT, _hook_id(buff_id))
 	hook_chain.unregister(HookRegistry.HOOK_CHECK_DISCARD, _hook_id(buff_id))
+	hook_chain.unregister(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, _hook_id(buff_id))
+	hook_chain.unregister(HookRegistry.HOOK_ON_BLOCKED, _hook_id(buff_id))
+	hook_chain.unregister(HookRegistry.HOOK_CALC_BLOCK, _hook_id(buff_id))
 	_source_annotations = _source_annotations.filter(func(ann): return ann.buff_id != buff_id)
 
 ## 应用一个 buff 到当前单位

@@ -16,7 +16,7 @@ var original_scale: Vector2 = Vector2.ONE
 
 const NORMAL_COLOR := Color.WHITE
 const DEAD_COLOR := Color(0.5, 0.5, 0.5, 0.5)
-const NO_STACK_BUFFS: Array = ["skip_attack", "ignore_block", "counter_stance", "no_discard"]
+const NO_STACK_BUFFS: Array = ["skip_attack", "ignore_block", "no_discard"]
 
 static var _buff_db: Dictionary = {}
 var _buff_tooltip_panel: PanelContainer = null

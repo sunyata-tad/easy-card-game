@@ -696,16 +696,7 @@ func _build_status_panel_content() -> void:
 					child.queue_free()
 				_build_status_panel_content()
 		)
-		
-		# 敏捷 + 加点按钮
-		_add_stat_label(info_grid, "敏捷")
-		_add_stat_value_with_btn(info_grid, "%d" % GameData.player_dexterity, func():
-			if GameData.use_attribute_point_dexterity():
-				for child in status_panel_content.get_children():
-					child.queue_free()
-				_build_status_panel_content()
-		)
-		
+
 		# 其他只读属性
 		_add_stat_cell(info_grid, "金币", "%d" % GameData.gold)
 		_add_stat_cell(info_grid, "胜场", "%d" % GameData.battles_won)

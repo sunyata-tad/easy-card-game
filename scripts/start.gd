@@ -128,7 +128,7 @@ func _start_new_game():
 	SaveManager.delete_save()
 	GameData.initialize_new_run()
 	GameData.player_strength = 5
-	GameData.player_dexterity = 5
+
 	CardPoolManager.unlock_all_cards()
 	_load_player_deck()
 	var start_button = get_node_or_null("MenuCenter/MenuBox/Button_start")

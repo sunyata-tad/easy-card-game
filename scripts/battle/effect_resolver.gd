@@ -82,7 +82,7 @@ func resolve_effect(effect: Dictionary, source, target = null) -> Dictionary:
 	if base_stat != "" and source is PlayerManager:
 		var stat_value = 0
 		if base_stat == "strength": stat_value = source.get_strength()
-		elif base_stat == "dexterity": stat_value = source.get_dexterity()
+
 		# 写回 effect 字典，确保闭包通过 effect.get("value") 能拿到修正后的值
 		effect["value"] = value + int(stat_value * multiplier)
 
@@ -118,10 +118,14 @@ func _resolve_damage(base_damage: int, source, target) -> Dictionary:
 		var add = hc.trigger(HookRegistry.HOOK_CALC_ADD, 0, ctx)
 		var raw = int(base) + int(add)
 		var final_dmg = hc.trigger(HookRegistry.HOOK_CALC_FINAL, raw, ctx)
-		hc.trigger(HookRegistry.HOOK_ON_ATTACK_HIT, final_dmg, {"hit_index": 0})
+		ctx["hit_index"] = 0
+		hc.trigger(HookRegistry.HOOK_ON_ATTACK_HIT, final_dmg, ctx)
 		if target is EnemyUnit:
-			var prevent_death = source.buff_manager.has_buff("thin_burial")
+			# thin_burial 等通过 HOOK_ON_ATTACK_HIT 在 ctx 写 prevent_target_death
+			var prevent_death = ctx.get("prevent_target_death", false)
 			target.take_damage(final_dmg, ctx.get("ignore_block", false), prevent_death)
+			if target.is_dead:
+				hc.trigger(HookRegistry.HOOK_ON_KILL_ENEMY, final_dmg, ctx)
 		elif target is PlayerManager:
 			target.take_damage(final_dmg)
 		hc.trigger(HookRegistry.HOOK_ON_ATTACK_END, 0, ctx)
@@ -137,9 +141,13 @@ func _resolve_damage(base_damage: int, source, target) -> Dictionary:
 		hit_value = hc.trigger(HookRegistry.HOOK_CALC_MULT, hit_value, ctx)
 		hit_value = hc.trigger(HookRegistry.HOOK_CALC_ADD, hit_value, ctx)
 		hit_value = hc.trigger(HookRegistry.HOOK_CALC_FINAL, hit_value, ctx)
-		hc.trigger(HookRegistry.HOOK_ON_ATTACK_HIT, hit_value, {"hit_index": 0})
+		ctx["hit_index"] = 0
+		hc.trigger(HookRegistry.HOOK_ON_ATTACK_HIT, hit_value, ctx)
 		if target is PlayerManager: target.take_damage(hit_value)
-		elif target is EnemyUnit: target.take_damage(hit_value)
+		elif target is EnemyUnit:
+			target.take_damage(hit_value)
+			if target.is_dead:
+				hc.trigger(HookRegistry.HOOK_ON_KILL_ENEMY, hit_value, ctx)
 		hc.trigger(HookRegistry.HOOK_ON_ATTACK_END, 0, ctx)
 		damage_dealt.emit(target, hit_value)
 		return {"success": true, "value": hit_value, "target": target}
@@ -185,9 +193,9 @@ func _resolve_heal(base_heal: int, source, target) -> Dictionary:
 	elif target is EnemyUnit: var actual = target.heal(final_heal); healing_done.emit(target, actual); return {"success": true, "value": actual, "target": target}
 	return {"success": false, "value": 0}
 
-## 永久攻击力提升（直接修改 base_strength）
+## 永久攻击力提升（走 increase_strength 方法，触发 strength_changed 信号让其他效果可反应）
 func _resolve_damage_boost(value: int, source) -> Dictionary:
-	if source is PlayerManager: source.base_strength += value; return {"success": true, "value": value}
+	if source is PlayerManager: source.increase_strength(value); return {"success": true, "value": value}
 	return {"success": false, "value": 0}
 
 ## 临时攻击力提升（通过 HookChain 实现，需要时可以清理）
@@ -207,13 +215,6 @@ func _resolve_ignore_block(source) -> Dictionary:
 		return {"success": true, "value": 1}
 	return {"success": false, "value": 0}
 
-## 反击架势：施加 counter_stance buff，格挡时对被格挡的伤害进行反击
-func _resolve_counter_stance(source) -> Dictionary:
-	if source is PlayerManager:
-		var buff = BuffData.new({"id": "counter_stance", "name": "招架", "buff_type": "buff", "duration": 1, "stacks": 1, "trigger_timing": "on_turn_end_remove"})
-		source.buff_manager.apply_buff(buff)
-		return {"success": true, "value": 1}
-	return {"success": false, "value": 0}
 
 ## 抽牌效果
 func _resolve_draw(count: int, source) -> Dictionary:
@@ -332,13 +333,13 @@ func _resolve_swap_draw_discard(source) -> Dictionary:
 		return {"success": true, "value": 1}
 	return {"success": false, "value": 0}
 
-## 契约：造成伤害；若击杀敌人 → 生命永久上限-1（跨战斗，写回 GameData）
+## 契约：造成伤害；若击杀敌人 → 生命永久上限-1（走 increase_max_hp，触发 max_hp_changed 信号）
 func _resolve_contract(effect: Dictionary, source, target) -> Dictionary:
 	var value = effect.get("value", 0)
 	if target is EnemyUnit:
 		var result = _resolve_damage(value, source, target)
 		if target.is_dead and source is PlayerManager:
-			source.max_hp = maxi(source.max_hp - 1, 1)
+			source.increase_max_hp(-1)
 			if GameData:
 				GameData.player_max_hp = source.max_hp
 				if GameData.player_current_hp > source.max_hp:
@@ -448,16 +449,14 @@ func _has_damage_effect(card: CardData) -> bool:
 			return true
 	return false
 
-## 贪食：造成伤害，若杀死敌人，增加最大生命值
+## 贪食：造成伤害，若杀死敌人，增加最大生命值（走 increase_max_hp，触发 max_hp_changed 信号）
 func _resolve_damage_if_kill_max_hp(effect: Dictionary, source, target) -> Dictionary:
 	var damage = effect.get("value", 0)
 	var max_hp_gain = effect.get("max_hp_gain", 0)
 	if target is EnemyUnit:
 		var result = _resolve_damage(damage, source, target)
 		if target.is_dead and source is PlayerManager:
-			source.max_hp += max_hp_gain
-			source.current_hp += max_hp_gain
-			source.hp_changed.emit(source.current_hp, source.max_hp)
+			source.increase_max_hp(max_hp_gain)
 			if GameData:
 				GameData.player_max_hp = source.max_hp
 				GameData.player_current_hp = source.current_hp
@@ -482,7 +481,7 @@ func _resolve_damage_and_stun_intent(effect: Dictionary, source, target) -> Dict
 func _create_buff_from_id(buff_id: String, stacks: int = 1) -> BuffData:
 	var configs = {
 		"strength": {"id": "strength", "name": "力量", "buff_type": "buff", "duration": -1, "stacks": stacks},
-		"dexterity": {"id": "dexterity", "name": "敏捷", "buff_type": "buff", "duration": -1, "stacks": stacks},
+
 		"weak": {"id": "weak", "name": "虚弱", "buff_type": "debuff", "duration": 2, "stacks": stacks, "modifiers": {"damage_mult": 0.75}},
 		"vulnerable": {"id": "vulnerable", "name": "易伤", "buff_type": "debuff", "duration": 2, "stacks": stacks, "modifiers": {"damage_taken_mult": 1.5}},
 		"poison": {"id": "poison", "name": "中毒", "buff_type": "debuff", "duration": -1, "stacks": stacks, "trigger_timing": "on_turn_end", "tick_effect": {"type": "damage", "value": 1}},
@@ -519,7 +518,7 @@ func _register_default_handlers() -> void:
 
 	# === 机制效果（value, source）或（source） ===
 	register_effect_handler("ignore_block",   func(_e, s, _t): return _resolve_ignore_block(s))
-	register_effect_handler("counter_stance", func(_e, s, _t): return _resolve_counter_stance(s))
+
 
 	# === 卡牌操作（value, source）或（source） ===
 	register_effect_handler("draw",          func(e, s, _t): return _resolve_draw(e.get("value", 0), s))

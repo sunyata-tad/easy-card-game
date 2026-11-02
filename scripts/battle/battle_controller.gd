@@ -11,6 +11,7 @@ var ui_controller: UIController
 var card_database: CardDatabase
 var enemy_database: EnemyDatabase
 var rules: BattleRules
+var hook_chain: HookChain          ## 流程级钩子链（流程钩子注入点：抽牌数/牌组耗尽/胜利等）
 
 
 var is_first_turn: bool = true
@@ -38,6 +39,7 @@ func _initialize_systems() -> void:
 	effect_resolver = EffectResolver.new()
 	card_database = GameData.card_database
 	enemy_database = GameData.enemy_database
+	hook_chain = HookChain.new()
 
 func _connect_signals() -> void:
 	state_machine.state_enter.connect(_on_state_enter)
@@ -54,7 +56,7 @@ func _connect_signals() -> void:
 	player_manager.hp_changed.connect(_on_player_hp_changed)
 	player_manager.block_changed.connect(_on_player_block_changed)
 	player_manager.player_died.connect(_on_player_died)
-	player_manager.counter_damage.connect(_on_counter_damage)
+
 	player_manager.player_damaged.connect(_on_player_damaged)
 
 func _on_player_damaged(amount: int) -> void:
@@ -74,7 +76,7 @@ func setup_battle(root_node: Control, initial_deck: Array = [], enemies: Array =
 	player_manager.max_hp = GameData.player_max_hp
 	player_manager.current_hp = GameData.player_current_hp
 	player_manager.base_strength = GameData.player_strength
-	player_manager.base_dexterity = GameData.player_dexterity
+
 	# 加载遗物（规则改变来源）并注入战斗上下文
 	_load_player_relics()
 	# 添加敌人：支持 EnemyData（无坐标默认居中）或 Dictionary（带id+x+y坐标）
@@ -105,6 +107,7 @@ func _load_player_relics() -> void:
 			if relic:
 				player_manager.relic_manager.add_relic(relic)
 	player_manager.relic_manager.battle_controller = self
+	player_manager.relic_manager.register_flow_hooks()
 
 func start_battle() -> void:
 	_update_initial_ui()
@@ -183,9 +186,8 @@ func _on_draw_phase() -> void:
 		_tick_buffs_on_turn_start(enemy)
 	effect_resolver.clear_all_temp_hooks(player_manager)
 	var draw_count = rules.initial_draw_count if is_first_turn else rules.turn_draw_count
-	# 遗物"终末轮回"效果②生效后：每回合开始抽卡直到手卡≥10
-	if player_manager.relic_manager and player_manager.relic_manager.is_awakened("immortal_cycle"):
-		draw_count = maxi(card_system.max_hand_size - card_system.hand.size(), 0)
+	# 流程钩子：抽牌数可被遗物/buff 修正（终末轮回觉醒后抽到满手注入点）
+	draw_count = int(hook_chain.trigger(HookRegistry.HOOK_ON_DRAW_COUNT, draw_count, {"hand_size": card_system.hand.size(), "max_hand_size": card_system.max_hand_size}))
 	# Innate 标签：第一回合优先将 Innate 牌从牌库抽到手牌（不占用抽牌数）
 	if is_first_turn:
 		var innate_cards: Array = []
@@ -264,10 +266,12 @@ func _on_enemy_select_phase() -> void:
 			enemy_cs = CardSystem.new()
 			enemy_cs.initialize_deck(_get_enemy_deck(enemy))
 			_enemy_card_systems[enemy_idx] = enemy_cs
-		enemy_cs.discard_hand()
-		enemy_cs.draw_cards(5)
-		var EnemyAIClass = load("res://scripts/battle/enemy_ai.gd")
-		var plays = EnemyAIClass.decide_plays(enemy, enemy_cs, player_manager, enemy_system.enemies)
+		# 敌人抽牌与玩家对称：手牌跨回合保留，首回合抽 initial_draw_count，后续每回合抽 turn_draw_count
+		# 不再每回合整手重抽，使"断续航"（没牌/没能量=不出牌）对敌人成立
+		var enemy_draw_count = rules.initial_draw_count if is_first_turn else rules.turn_draw_count
+		enemy_cs.draw_cards(enemy_draw_count)
+		var ai = EnemyAI.create_for(enemy.data)
+		var plays = ai.decide_plays(enemy, enemy_idx, enemy_cs, player_manager, enemy_system.enemies)
 		var enemy_speeds: Array = _enemy_slot_speeds.get(enemy_idx, [])
 		for play in plays:
 			var s_idx: int = play.slot_index
@@ -381,9 +385,12 @@ func _resolve_end_turn() -> void:
 ## ========== 弃牌攻击（主动攻击） ==========
 
 func _on_victory() -> void:
-	# 遗物"终末轮回"效果③：触发过②的战斗，战斗结束时生命设为上限 50%
-	if player_manager.relic_manager and player_manager.relic_manager.is_awakened("immortal_cycle"):
-		player_manager.current_hp = int(round(player_manager.max_hp * 0.5))
+	# 流程钩子：战斗胜利时可被遗物/buff 修正（终末轮回觉醒后生命设为上限50%注入点）
+	var victory_ctx: Dictionary = {}
+	hook_chain.trigger(HookRegistry.HOOK_ON_BATTLE_VICTORY, 0, victory_ctx)
+	if victory_ctx.has("hp_set_ratio"):
+		var ratio = float(victory_ctx["hp_set_ratio"])
+		player_manager.current_hp = int(round(player_manager.max_hp * ratio))
 		player_manager.hp_changed.emit(player_manager.current_hp, player_manager.max_hp)
 	sync_player_stats_to_gamedata()
 	battle_ended.emit(true)
@@ -397,13 +404,11 @@ func sync_player_stats_to_gamedata() -> void:
 		GameData.player_current_hp = player_manager.current_hp
 		GameData.player_max_hp = player_manager.max_hp
 		GameData.player_strength = player_manager.base_strength
-		GameData.player_dexterity = player_manager.base_dexterity
 
 func _process_turn_end_effects() -> void:
 	_tick_buffs_on_turn_end(player_manager)
 	for enemy in enemy_system.get_alive_enemies():
 		_tick_buffs_on_turn_end(enemy)
-	_execute_player_auto_block()
 	if _check_battle_end_state():
 		return
 	player_manager.buff_manager.decrease_durations()
@@ -411,13 +416,6 @@ func _process_turn_end_effects() -> void:
 	for enemy in enemy_system.get_alive_enemies():
 		enemy.buff_manager.decrease_durations()
 		enemy.buff_manager.remove_at_turn_end()
-
-## 回合结束阶段：玩家自动获取敏捷护甲（base_dexterity 自动护甲保留；攻击改为主动弃牌攻击）
-func _execute_player_auto_block() -> void:
-	var total_block = player_manager.get_total_block()
-	if total_block > 0:
-		player_manager.gain_block(total_block)
-		_update_player_ui()
 
 func _perform_attack(source, target, base_damage: int) -> void:
 	if not source or not target:
@@ -561,10 +559,11 @@ func _on_all_enemies_defeated() -> void:
 		state_machine.change_state(StateMachine.BattleState.VICTORY)
 
 func _on_deck_exhausted() -> void:
-	# 遗物"终末轮回"效果②生效后：失败条件改为"卡组为空时进行抽卡"
-	if player_manager.relic_manager and player_manager.relic_manager.is_awakened("immortal_cycle"):
-		if state_machine.is_battle_active():
-			player_manager.die()
+	# 流程钩子：牌组耗尽时可被遗物/buff 修正死亡条件（终末轮回觉醒后牌组空死亡注入点）
+	var exhaust_ctx: Dictionary = {"should_die": false}
+	hook_chain.trigger(HookRegistry.HOOK_ON_DECK_EXHAUSTED, 0, exhaust_ctx)
+	if exhaust_ctx.get("should_die", false) and state_machine.is_battle_active():
+		player_manager.die()
 
 func _on_player_hp_changed(current: int, _maximum: int) -> void:
 	_update_player_ui()
@@ -578,17 +577,6 @@ func _on_player_died() -> void:
 	if state_machine.is_battle_active():
 		state_machine.change_state(StateMachine.BattleState.DEFEAT)
 
-func _on_counter_damage(amount: int) -> void:
-	var target = player_manager.selected_target
-	if target == null or not target.is_alive():
-		for e in enemy_system.get_alive_enemies():
-			target = e
-			break
-	if target and target.is_alive():
-		var actual = target.take_damage(amount)
-		ui_controller.update_single_enemy(target)
-		ui_controller.show_damage_number(target, actual)
-		ui_controller.show_state_message("招架反击! 造成 %d 伤害" % actual, 1.2)
 
 func _update_player_ui() -> void:
 	if not ui_controller:

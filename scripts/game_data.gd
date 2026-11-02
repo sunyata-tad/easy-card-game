@@ -8,7 +8,7 @@ var player_deck: Array = []       ## 玩家当前牌组
 var player_max_hp: int = 50       ## 最大血量
 var player_current_hp: int = 50   ## 当前血量
 var player_strength: int = 5      ## 力量属性
-var player_dexterity: int = 0     ## 敏捷属性
+
 var relics: Array = []            ## 本局持有的遗物实例列表（RelicData，每个独立、不去重）
 var gold: int = 0                 ## 金币
 var battles_won: int = 0          ## 胜利次数
@@ -26,7 +26,7 @@ var relic_database: RelicDatabase ## 遗物数据库
 signal deck_changed(deck: Array)                           ## 牌组变化
 signal hp_changed(current: int, maximum: int)              ## 血量变化
 signal gold_changed(amount: int)                           ## 金币变化
-signal stats_changed(strength: int, dexterity: int)        ## 属性变化
+signal stats_changed(strength: int)               ## 属性变化
 signal exp_changed(current: int, needed: int)              ## 经验值变化
 signal level_changed(level: int)                           ## 等级变化
 signal attribute_points_changed(points: int)               ## 属性点变化
@@ -44,7 +44,7 @@ func initialize_new_run() -> void:
 	player_max_hp = 50
 	player_current_hp = player_max_hp
 	player_strength = 5
-	player_dexterity = 0
+
 	relics = []
 	gold = 0
 	battles_won = 0
@@ -56,7 +56,7 @@ func initialize_new_run() -> void:
 
 	deck_changed.emit(player_deck)
 	hp_changed.emit(player_current_hp, player_max_hp)
-	stats_changed.emit(player_strength, player_dexterity)
+	stats_changed.emit(player_strength)
 	exp_changed.emit(player_exp, get_exp_for_next_level())
 	level_changed.emit(player_level)
 	attribute_points_changed.emit(player_attribute_points)
@@ -151,17 +151,7 @@ func use_attribute_point_strength() -> bool:
 	player_attribute_points -= 1
 	player_strength += 1
 	attribute_points_changed.emit(player_attribute_points)
-	stats_changed.emit(player_strength, player_dexterity)
-	return true
-
-## 使用1点属性点增加敏捷
-func use_attribute_point_dexterity() -> bool:
-	if player_attribute_points <= 0:
-		return false
-	player_attribute_points -= 1
-	player_dexterity += 1
-	attribute_points_changed.emit(player_attribute_points)
-	stats_changed.emit(player_strength, player_dexterity)
+	stats_changed.emit(player_strength)
 	return true
 
 ## 使用1点属性点增加5点最大血量

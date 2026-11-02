@@ -165,12 +165,7 @@ func _refresh_enemy_info() -> void:
 		hp_label.add_theme_font_size_override("font_size", 13)
 		hp_label.add_theme_color_override("font_color", Color(0.9, 0.5, 0.5))
 		vbox.add_child(hp_label)
-		# AI类型
-		var ai_label = Label.new()
-		ai_label.text = "行动模式: %s" % _ai_type_cn(enemy_data.ai_type)
-		ai_label.add_theme_font_size_override("font_size", 13)
-		ai_label.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
-		vbox.add_child(ai_label)
+
 		# 描述/被动
 		if enemy_data.description != "":
 			var desc_label = Label.new()
@@ -197,12 +192,6 @@ func _apply_enemy_card_style(card: PanelContainer) -> void:
 	style.content_margin_bottom = 8
 	card.add_theme_stylebox_override("panel", style)
 
-func _ai_type_cn(ai_type: String) -> String:
-	match ai_type:
-		"aggressive": return "激进"
-		"defensive": return "防御"
-		"balanced": return "均衡"
-		_: return ai_type
 
 ## 刷新我方卡组
 func _refresh_my_deck() -> void:

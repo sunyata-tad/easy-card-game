@@ -9,7 +9,7 @@ var current_hp: int            ## 当前血量
 var max_hp: int                ## 最大血量
 var block: int = 0             ## 当前格挡值
 var base_strength: int = 0     ## 基础力量（影响攻击力）
-var base_dexterity: int = 0    ## 基础敏捷（影响格挡值）
+
 var energy: int = 5            ## 当前能量
 var max_energy: int = 5        ## 能量上限（可成长）
 var energy_regen: int = 1      ## 每回合能量恢复
@@ -25,13 +25,14 @@ var selected_target: EnemyUnit = null  ## 当前选中的敌人对象
 signal hp_changed(current: int, maximum: int)    ## 血量变化
 signal block_changed(amount: int)                ## 格挡值变化
 signal energy_changed(current: int, maximum: int) ## 能量变化
+signal max_hp_changed(old_max: int, new_max: int) ## 最大血量变化（涌现点：max_hp 增减时触发反应）
+signal strength_changed(old: int, new: int)      ## 基础力量变化（涌现点：力量增减时触发反应）
 signal player_died()                             ## 玩家死亡
 ## [未连接] 玩家受伤通知。若已连接接收方，请删除此标记注释。
 signal player_damaged(amount: int)               ## 玩家受到伤害
 ## [未连接] 玩家治疗通知。若已连接接收方，请删除此标记注释。
 signal player_healed(amount: int)                ## 玩家受到治疗
 
-signal counter_damage(amount: int)               ## 反击伤害（由 counter_stance buff 触发）
 
 func _init(initial_max_hp: int = 80):
 	max_hp = initial_max_hp
@@ -45,10 +46,6 @@ func get_strength() -> int:
 	var buff = buff_manager.get_buff_by_id("strength")
 	return base_strength + (buff.stacks if buff else 0)
 
-## 获取当前敏捷值（基础敏捷 + 敏捷 buff 层数）
-func get_dexterity() -> int:
-	var buff = buff_manager.get_buff_by_id("dexterity")
-	return base_dexterity + (buff.stacks if buff else 0)
 
 
 ## 预估攻击伤害：按完整的钩子链流程计算一次（用于 UI 显示预览值）
@@ -60,13 +57,10 @@ func get_expected_attack_damage() -> int:
 	v = hook_chain.trigger(HookRegistry.HOOK_CALC_FINAL, v, {})
 	return int(v)
 
-## 获取总格挡值（基础敏捷 + 所有 buff 的 block_add 修正值之和）
-func get_total_block() -> int:
-	return base_dexterity + int(buff_manager.get_flat_add("block"))
 
 
 ## 受到伤害，返回实际伤害值
-## 拥有 counter_stance（反击架势）buff 时，被格挡的伤害会触发反击
+## 被格挡的伤害会触发 HOOK_ON_BLOCKED 钩子（供格挡反应效果注入）
 func take_damage(amount: int) -> int:
 	if is_dead or amount <= 0: return 0
 	# 经过钩子链处理（如易伤会放大伤害）
@@ -74,8 +68,8 @@ func take_damage(amount: int) -> int:
 	if block > 0:
 		if block >= actual_damage:
 			var blocked = actual_damage; block -= actual_damage; block_changed.emit(block)
-			# 反击架势：格挡的伤害值转为反击伤害
-			if buff_manager.has_buff("counter_stance"): counter_damage.emit(blocked)
+			# 格挡抵消：触发 HOOK_ON_BLOCKED 钩子（供未来格挡反应效果注入）
+			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked, {})
 			return 0
 		else:
 			actual_damage -= block; block = 0; block_changed.emit(block)
@@ -93,10 +87,12 @@ func take_damage(amount: int) -> int:
 			hp_changed.emit(current_hp, max_hp)
 	return actual_damage
 
-## 获得格挡值
+## 获得格挡值（经过 HOOK_CALC_BLOCK 钩子链修正，敏捷等 buff 注入点）
 func gain_block(amount: int) -> void:
 	if amount <= 0: return
-	block += amount; block_changed.emit(block)
+	var final_block = int(hook_chain.trigger(HookRegistry.HOOK_CALC_BLOCK, amount, {}))
+	if final_block <= 0: return
+	block += final_block; block_changed.emit(block)
 
 ## 回复血量，受 heal_mult 倍率加成，返回实际回复值
 func heal(amount: int) -> int:
@@ -157,6 +153,24 @@ func pay_life(amount: int) -> bool:
 	return true
 
 func is_alive() -> bool: return not is_dead  ## 以 is_dead 为准（遗物觉醒后生命可为负，仍算存活）
+
+## 永久改变最大血量（涌现点：触发 max_hp_changed 信号，让其他效果可反应）
+## amount 为正增加、为负减少（不低于 1）；current_hp 超过新上限时截断
+func increase_max_hp(amount: int) -> void:
+	if amount == 0: return
+	var old_max = max_hp
+	max_hp = maxi(max_hp + amount, 1)
+	if current_hp > max_hp:
+		current_hp = max_hp
+	max_hp_changed.emit(old_max, max_hp)
+	hp_changed.emit(current_hp, max_hp)
+
+## 永久改变基础力量（涌现点：触发 strength_changed 信号，让其他效果可反应）
+func increase_strength(amount: int) -> void:
+	if amount == 0: return
+	var old = base_strength
+	base_strength += amount
+	strength_changed.emit(old, base_strength)
 
 ## 给玩家施加 buff
 func apply_buff(buff: BuffData) -> void: buff_manager.apply_buff(buff)

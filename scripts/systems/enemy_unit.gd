@@ -20,6 +20,7 @@ var is_dead: bool = false        ## 是否已死亡
 var current_intent: Dictionary = {}  ## 当前意图，如 {"type": "attack", "damage": 10}
 var position_x: float = 0.0      ## 战斗场景中的x坐标（相对于EnemyArea）
 var position_y: float = 0.0      ## 战斗场景中的y坐标（相对于EnemyArea）
+var ai_memory: Dictionary = {}   ## AI 记忆，钩子可跨回合读写（如"下回合必出X"计划、阶段标记等）
 
 signal hp_changed(current: int, maximum: int)    ## 血量变化
 signal block_changed(amount: int)                ## 格挡值变化
@@ -50,9 +51,11 @@ func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: 
 	if amount <= 0 or is_dead:
 		return 0
 	
-	# 残像 buff：受到攻击时永久降低 max_hp（减少量=原始伤害值，不受格挡/减伤影响）
-	if buff_manager.has_buff("after_image"):
-		var reduction = amount
+	# 受击最开始：触发 HOOK_ON_DAMAGE_RECEIVED 钩子（after_image 永久降上限等注入点）
+	var recv_ctx: Dictionary = {}
+	hook_chain.trigger(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, amount, recv_ctx)
+	if recv_ctx.has("max_hp_reduction"):
+		var reduction = int(recv_ctx["max_hp_reduction"])
 		max_hp = maxi(max_hp - reduction, 1)
 		if current_hp > max_hp:
 			current_hp = max_hp
@@ -94,11 +97,14 @@ func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: 
 
 	return actual_damage
 
-## 获得格挡值
+## 获得格挡值（经过 HOOK_CALC_BLOCK 钩子链修正，敏捷等 buff 注入点）
 func gain_block(amount: int) -> void:
 	if amount <= 0:
 		return
-	block += amount
+	var final_block = int(hook_chain.trigger(HookRegistry.HOOK_CALC_BLOCK, amount, {}))
+	if final_block <= 0:
+		return
+	block += final_block
 	block_changed.emit(block)
 
 ## 回复血量，返回实际回复值

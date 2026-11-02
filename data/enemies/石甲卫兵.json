@@ -7,7 +7,7 @@
     "energy_regen": 1,
     "slots": 1,
     "speed": 1,
-    "ai_type": "defensive",
+
     "description": "身披石甲的卫兵，攻守兼备，节奏稳健",
     "art": "res://art_assets/pixel/enemy_stone_guard.png"
 }

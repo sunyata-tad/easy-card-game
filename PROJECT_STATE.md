@@ -50,7 +50,7 @@
 ### 2.2 伤害模型（当前实际）
 - **弃牌攻击**：玩家回合中主动弃 1 张手牌 → 用 get_strength() 走完整攻击链结算（一回合一次）
 - **裸属性 + buff 修正并存**：
-  - `PlayerManager.base_strength / base_dexterity`（裸属性）
+  - `PlayerManager.base_strength`（裸属性）
   - `get_strength() = base_strength + strength buff.stacks`
   - 临时攻击力通过 `calc_attack_base` 钩子（`temp_atk_%d`）注入，`clear_temp_hooks()` 清理
 
@@ -70,7 +70,7 @@
 
 ### 2.6 效果与属性体系
 - **持续性效果统一为 buff**，由 `BuffManager` 管理，通过 `HookChain` 注入伤害计算
-- **持久属性为裸属性**（base_strength/base_dexterity），与 buff 修正叠加
+- **持久属性为裸属性**（base_strength），与 buff 修正叠加
 - **临时一次性效果**（temp_damage_boost）用钩子 + 状态字段，不再伪装成 buff
 
 ### 2.7 buff 衰减
@@ -79,7 +79,7 @@
 - ⚠️ **当前多数 buff 的 stack_decay 为空字典（永续不衰减），留待逐个配置**
 
 ### 2.8 无层数 buff
-- NO_STACK_BUFFS = ["ignore_block", "counter_stance"]
+- NO_STACK_BUFFS = ["ignore_block"]
 - buff 栏只显示符号不显示数字，stacks 固定为 1
 
 ---
@@ -196,9 +196,8 @@ setup_battle() → start_battle()
 ```
 
 关键细节：
-- setup_battle 从 GameData 读取 `player_max_hp/player_current_hp/player_strength/player_dexterity` 初始化 PlayerManager
-- sync_player_stats_to_gamedata 将 base_strength/base_dexterity 写回 GameData
-- 敏捷护甲：TURN_END 阶段 `_execute_player_auto_block` 获取（base_dexterity 自动护甲保留）
+- setup_battle 从 GameData 读取 `player_max_hp/player_current_hp/player_strength` 初始化 PlayerManager
+- sync_player_stats_to_gamedata 将 base_strength 写回 GameData
 - 弃牌攻击：玩家主动触发（弃 1 牌 → 攻击），DRAW_PHASE 不注册蓄力钩子（蓄力已删）
 
 ### 4.3 伤害计算链条（必须遵守，防双算）
@@ -251,26 +250,24 @@ if hp <= 0: hook_chain.trigger("before_death", ...)             # 可阻止死�
 | buff_id | hook 阶段 | 效果 |
 |---------|----------|------|
 | strength | calc_attack_damage | +stacks 伤害 |
-| dexterity | calc_attack_block | +stacks 格挡 |
 | weak | calc_attack_final | 伤害 ×0.75 |
 | vulnerable | on_damage_taken | 受伤 ×1.5 |
 | ignore_block | on_attack_start | 标记无视格挡 |
-| counter_stance | on_attack_hit | 记录反击伤害 |
 
 ℹ️ 钩子闭包捕获 buff 对象引用，层数变化自动反映，无需重建钩子
 
 #### Buff 创建（effect_resolver._create_buff_from_id）
-支持：strength, dexterity, weak, vulnerable, poison, regen（weak/vulnerable duration=2；poison on_turn_end 伤害；regen on_turn_start 治疗）
+支持：strength, weak, vulnerable, poison, regen（weak/vulnerable duration=2；poison on_turn_end 伤害；regen on_turn_start 治疗）
 
 ### 4.6 卡牌系统
 
 #### 效果分发（effect_resolver，字典注册模式）
 - 处理器注册表 `_handlers: {effect_type: Callable}`，`register_effect_handler()` 注册
 - 处理器签名：`func(effect: Dictionary, source, target) -> Dictionary`
-- 支持 `base_stat` 字段：效果值基于玩家属性（strength/dexterity × multiplier）
+- 支持 `base_stat` 字段：效果值基于玩家属性（strength × multiplier）
 
 #### 效果类型
-damage / block / heal / damage_boost(永久改 base_strength) / temp_damage_boost(注册 calc_attack_base 钩子) / ignore_block(破甲) / counter_stance(招架) / draw / apply_buff·apply_debuff / add_card_to_hand / search_draw·search_discard / search_draw_by_tag·search_discard_by_tag / exhaust_random·discard_random / shuffle_discard_to_draw
+damage / block / heal / damage_boost(永久改 base_strength) / temp_damage_boost(注册 calc_attack_base 钩子) / ignore_block(破甲) / draw / apply_buff·apply_debuff / add_card_to_hand / search_draw·search_discard / search_draw_by_tag·search_discard_by_tag / exhaust_random·discard_random / shuffle_discard_to_draw
 （蓄力 store_damage、skip_attack 已删除 2026-08-12）
 
 #### CardSystem
@@ -402,7 +399,7 @@ action type：attack / defend / buff / debuff，均带 intent_text / intent_icon
 
 ### 6.3 Buff（data/buffs.json）
 
-可用 buff：strength, dexterity, weak, vulnerable, poison, regen, ignore_block, counter_stance
+可用 buff：strength, weak, vulnerable, poison, regen, ignore_block
 （skip_attack 已删 2026-08-12）
 （2026-08-05 剪枝：temp_strength / stored_power 已从定义移除）
 
@@ -427,7 +424,7 @@ action type：attack / defend / buff / debuff，均带 intent_text / intent_icon
 ## 7. 已完成功能清单
 
 - [x] 战斗系统：状态机 + HookChain 责任链 + 效果字典注册模式
-- [x] 伤害模型重构：裸属性 base_strength/base_dexterity + buff 修正 + 完整钩子链
+- [x] 伤害模型重构：裸属性 base_strength + buff 修正 + 完整钩子链
 - [x] ~~蓄力机制重构：pending_stored_damage + _pending_stored 钩子~~（2026-08-12 已删除，改用弃牌攻击）
 - [x] 效果分发重构：match → register_effect_handler 注册表（可扩展）
 - [x] 无尽模式：营地 + 动态楼层（普通/宝箱/精英/Boss/事件）+ 战斗前后存档恢复
@@ -505,7 +502,7 @@ battle_controller._connect_signals():
   turn_manager.player_turn_start → _on_player_turn_start
   card_system.card_played / hand_changed / deck_count_changed
   enemy_system.enemy_died / enemy_damaged / all_enemies_defeated
-  player_manager.hp_changed / block_changed / player_died / counter_damage
+  player_manager.hp_changed / block_changed / player_died
 ```
 
 ### 9.2 钩子注册/清理
@@ -522,9 +519,7 @@ battle_controller._connect_signals():
 | 方法 | 实现 |
 |------|------|
 | get_strength() | base_strength + strength buff.stacks |
-| get_dexterity() | base_dexterity + dexterity buff.stacks |
 | get_total_damage() | base_strength + int(get_flat_add("damage")) |
-| get_total_block() | base_dexterity + int(get_flat_add("block")) |
 | get_expected_attack_damage() | 完整钩子链预览（UI 用，弃牌攻击伤害预览） |
 
 ---

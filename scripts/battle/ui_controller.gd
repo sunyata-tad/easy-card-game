@@ -35,8 +35,10 @@ var _dice_target_arrows: Array = []        ## 玩家骰子指向连线（DragArr
 var _enemy_dice_bars: Dictionary = {}
 ## 敌人意图连线 {enemy_idx: Array[DragArrow]}，敌人骰子→玩家骰子
 var _enemy_intent_arrows: Dictionary = {}
-## 对拼连线 {player_slot: ClashArrow}，双方互指时用一整条抛物线替代两个DragArrow
+## 对拼连线 {player_slot: ClashArrow}，双方互指或拦截时用一整条抛物线替代DragArrow
 var _clash_arrows: Dictionary = {}
+## 当前悬浮的骰子 {"is_enemy":bool,"enemy_idx":int,"slot":int} 或 null
+var _hovered_dice: Variant = null
 
 ## UI 节点引用（从场景中查找获取）
 var hand_container: Node       ## 手牌区域的容器节点
@@ -719,6 +721,7 @@ func _on_dice_input(event: InputEvent, index: int, is_enemy: bool, enemy_idx: in
 			if node is DiceHex:
 				node.set_hover_scale(1.15)
 			set_hand_visible(true)
+			_update_arrow_visibility()
 
 	elif event.button_index == MOUSE_BUTTON_RIGHT:
 		_unload_dice_card(index, is_enemy, enemy_idx)
@@ -733,6 +736,7 @@ func deactivate_dice_and_hide_hand() -> void:
 	_awaiting_dice_target = -1
 	_unhighlight_enemy_dice()
 	set_hand_visible(false)
+	_update_arrow_visibility()
 
 ## B4: 是否有激活的骰子（等待装载）
 func has_active_dice() -> bool:
@@ -823,6 +827,7 @@ func _update_dice_target_arrow(player_slot: int) -> void:
 	_clear_clash_arrow(player_slot)
 	var target_ref = _dice_targets[player_slot]
 	if target_ref == null:
+		_update_arrow_visibility()
 		return
 	if player_slot >= _dice_nodes.size() or not is_instance_valid(_dice_nodes[player_slot]):
 		return
@@ -834,31 +839,70 @@ func _update_dice_target_arrow(player_slot: int) -> void:
 		return
 	var start_pos = _dice_nodes[player_slot].global_position + _dice_nodes[player_slot].size * 0.5
 	var end_pos = enemy_nodes[target_ref.slot_index].global_position + enemy_nodes[target_ref.slot_index].size * 0.5
-	# 检测对拼：敌方骰子也指向此玩家骰子 → 用一整条ClashArrow替代两个DragArrow
-	var enemy_arrows = _enemy_intent_arrows.get(target_ref.enemy_index, [])
+	var e_idx: int = target_ref.enemy_index
+	var e_slot: int = target_ref.slot_index
+	# 检测双向对拼：敌方骰子也指向此玩家骰子 → ClashArrow
+	var enemy_arrows = _enemy_intent_arrows.get(e_idx, [])
+
 	var is_clash := false
 	for ea in enemy_arrows:
 		if not ea or not is_instance_valid(ea):
 			continue
-		if ea.get_meta("player_slot", -1) == player_slot and ea.get_meta("enemy_slot", -1) == target_ref.slot_index:
+		if ea.get_meta("player_slot", -1) == player_slot and ea.get_meta("enemy_slot", -1) == e_slot:
 			is_clash = true
-			ea.visible = false
 			ea.set_meta("hidden_by_clash", true)
 			break
 	if is_clash:
 		var clash = ClashArrow.new()
 		root_node.add_child(clash)
 		clash.set_points(start_pos, end_pos)
+		clash.set_meta("player_slot", player_slot)
+		clash.set_meta("enemy_idx", e_idx)
+		clash.set_meta("enemy_slot", e_slot)
 		_clash_arrows[player_slot] = clash
+		_update_arrow_visibility()
 		return
-	# 单向指向：创建玩家DragArrow（默认蓝色=友方）
+	# 检测单向拦截：玩家骰子A指向敌人骰子B，敌人骰子B指向另一玩家骰子C，且A速度>B速度
+	var is_intercept := false
+	for ea in enemy_arrows:
+		if not ea or not is_instance_valid(ea):
+			continue
+		if ea.get_meta("enemy_slot", -1) == e_slot and ea.get_meta("player_slot", -1) != player_slot:
+			var p_speed: int = _dice_speeds[player_slot] if player_slot < _dice_speeds.size() else 1
+			var e_speeds: Array = enemy_bar.get("speeds", [])
+			var e_speed: int = e_speeds[e_slot] if e_slot < e_speeds.size() else 1
+			if p_speed > e_speed:
+				is_intercept = true
+				break
+	if is_intercept:
+		# 隐藏被拦截的敌人意图连线 B→C（B转火打A后，B→C不再显示）
+		for ea in enemy_arrows:
+			if not ea or not is_instance_valid(ea):
+				continue
+			if ea.get_meta("enemy_slot", -1) == e_slot and ea.get_meta("player_slot", -1) != player_slot:
+				ea.visible = false
+				ea.set_meta("hidden_by_clash", true)
+		var clash = ClashArrow.new()
+		root_node.add_child(clash)
+		clash.set_points(start_pos, end_pos)
+		clash.set_meta("player_slot", player_slot)
+		clash.set_meta("enemy_idx", e_idx)
+		clash.set_meta("enemy_slot", e_slot)
+		_clash_arrows[player_slot] = clash
+		_update_arrow_visibility()
+		return
+	# 单向指向：创建玩家DragArrow（蓝色）
 	var arrow = DragArrow.new()
 	root_node.add_child(arrow)
 	arrow.start_pos = start_pos
 	arrow.end_pos = end_pos
 	arrow.is_visible = true
+	arrow.set_meta("player_slot", player_slot)
+	arrow.set_meta("enemy_idx", e_idx)
+	arrow.set_meta("enemy_slot", e_slot)
 	arrow.queue_redraw()
 	_dice_target_arrows[player_slot] = arrow
+	_update_arrow_visibility()
 
 ## B4: 卡牌缩小飞入骰子动画
 func _fly_card_to_dice(card_node: Control, dice_node: Control, dice_index: int) -> void:
@@ -978,6 +1022,8 @@ func _on_dice_hover(index: int, is_enemy: bool, enemy_idx: int) -> void:
 		node.set_hover_scale(1.12)
 	if card_node and is_instance_valid(card_node) and node:
 		_show_dice_card_preview(card_node, node)
+	_hovered_dice = {"is_enemy": is_enemy, "enemy_idx": enemy_idx, "slot": index}
+	_update_arrow_visibility()
 
 ## B4: 骰子取消悬浮
 func _on_dice_unhover(index: int = -1, is_enemy: bool = false, enemy_idx: int = -1) -> void:
@@ -998,6 +1044,8 @@ func _on_dice_unhover(index: int = -1, is_enemy: bool = false, enemy_idx: int = 
 		node.set_hover_scale(1.0)
 	if card_node and is_instance_valid(card_node):
 		card_node.visible = false
+	_hovered_dice = null
+	_update_arrow_visibility()
 
 ## B4: 显示卡牌节点从骰子位置冒出（从小到大缩放）
 func _show_dice_card_preview(card_node: Control, dice_node: Control) -> void:
@@ -1433,11 +1481,9 @@ func _open_actor_detail(actor, node: Control, is_player: bool) -> void:
 	_add_detail_energy_dots(content, actor.energy, actor.max_energy)
 	_add_detail_line(content, "槽位: %d" % actor.slots)
 	_add_detail_line(content, "速度: %d" % actor.speed)
-	# 结构双方完全一致：力量/敏捷都显示，敌人无该属性则取 0
+	# 力量显示，敌人无该属性则取 0
 	var strength: int = actor.get_strength() if actor.has_method("get_strength") else 0
-	var dexterity: int = actor.get_dexterity() if actor.has_method("get_dexterity") else 0
 	_add_detail_line(content, "力量: %d" % strength)
-	_add_detail_line(content, "敏捷: %d" % dexterity)
 	if actor.buff_manager:
 		_add_detail_line(content, "—— 增益/减益 ——", Color(0.75, 0.75, 0.82), 12)
 		if actor.buff_manager.buffs.is_empty():
@@ -2132,6 +2178,7 @@ func show_enemy_intent(enemy_idx: int, plays: Array) -> void:
 			arrows.append(arrow)
 	_enemy_intent_arrows[enemy_idx] = arrows
 
+
 ## 清除所有敌人意图显示
 func clear_all_enemy_intents() -> void:
 	for enemy_idx in _enemy_intent_arrows.keys():
@@ -2175,6 +2222,49 @@ func _clear_all_clash_arrows() -> void:
 			clash.queue_free()
 	_clash_arrows.clear()
 
+## 收集所有连线节点（DragArrow + ClashArrow）
+func _get_all_arrows() -> Array:
+	var arrows: Array = []
+	for a in _dice_target_arrows:
+		if a and is_instance_valid(a):
+			arrows.append(a)
+	for enemy_idx in _enemy_intent_arrows:
+		for a in _enemy_intent_arrows[enemy_idx]:
+			if a and is_instance_valid(a):
+				arrows.append(a)
+	for ps in _clash_arrows:
+		var c = _clash_arrows[ps]
+		if c and is_instance_valid(c):
+			arrows.append(c)
+	return arrows
+
+## 判断连线是否与指定骰子相关
+func _is_arrow_related_to_dice(arrow: Control, is_enemy: bool, enemy_idx: int, slot: int) -> bool:
+	if not arrow or not is_instance_valid(arrow):
+		return false
+	var a_player_slot: int = arrow.get_meta("player_slot", -1)
+	var a_enemy_idx: int = arrow.get_meta("enemy_idx", -1)
+	var a_enemy_slot: int = arrow.get_meta("enemy_slot", -1)
+	if is_enemy:
+		return a_enemy_idx == enemy_idx and a_enemy_slot == slot
+	else:
+		return a_player_slot == slot
+
+## 更新所有连线可见性：平时隐藏，悬浮/选中骰子时显示相关连线
+func _update_arrow_visibility() -> void:
+	for arrow in _get_all_arrows():
+		if arrow.get_meta("hidden_by_clash", false):
+			arrow.visible = false
+			continue
+		var show := false
+		if _hovered_dice != null:
+			if _is_arrow_related_to_dice(arrow, _hovered_dice.is_enemy, _hovered_dice.enemy_idx, _hovered_dice.slot):
+				show = true
+		if not show and _active_dice_index >= 0:
+			if _is_arrow_related_to_dice(arrow, false, -1, _active_dice_index):
+				show = true
+		arrow.visible = show
+
 ## 创建敌人骰子→玩家骰子的意图连线
 func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: int) -> DragArrow:
 	var bar_data = _enemy_dice_bars.get(enemy_idx)
@@ -2187,7 +2277,9 @@ func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: in
 		return null
 	var start_pos = enemy_nodes[enemy_slot].global_position + enemy_nodes[enemy_slot].size * 0.5
 	var end_pos = _dice_nodes[player_slot].global_position + _dice_nodes[player_slot].size * 0.5
-	# 检测对拼：玩家骰子也指向此敌方骰子 → 用一整条ClashArrow替代两个DragArrow
+	var e_speeds: Array = bar_data.get("speeds", [])
+	var e_speed: int = e_speeds[enemy_slot] if enemy_slot < e_speeds.size() else 1
+	# 检测双向对拼：玩家骰子也指向此敌方骰子 → 用一整条ClashArrow替代两个DragArrow
 	var p_target = _dice_targets[player_slot] if player_slot < _dice_targets.size() else null
 	if p_target != null and p_target.get("enemy_index") == enemy_idx and p_target.get("slot_index") == enemy_slot:
 		# 隐藏已存在的玩家DragArrow（不销毁，ClashArrow清除后可恢复）
@@ -2199,6 +2291,9 @@ func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: in
 		var clash = ClashArrow.new()
 		root_node.add_child(clash)
 		clash.set_points(end_pos, start_pos)
+		clash.set_meta("player_slot", player_slot)
+		clash.set_meta("enemy_idx", enemy_idx)
+		clash.set_meta("enemy_slot", enemy_slot)
 		_clash_arrows[player_slot] = clash
 		# 仍创建敌方DragArrow但隐藏（保留引用，ClashArrow清除后恢复显示）
 		var arrow_hidden = DragArrow.new()
@@ -2207,12 +2302,55 @@ func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: in
 		arrow_hidden.end_pos = end_pos
 		arrow_hidden.is_visible = true
 		arrow_hidden.set_color(Color(1.0, 0.35, 0.35))
+		arrow_hidden.set_meta("enemy_idx", enemy_idx)
 		arrow_hidden.set_meta("enemy_slot", enemy_slot)
 		arrow_hidden.set_meta("player_slot", player_slot)
 		arrow_hidden.set_meta("hidden_by_clash", true)
 		arrow_hidden.visible = false
 		arrow_hidden.queue_redraw()
+		_update_arrow_visibility()
 		return arrow_hidden
+	# 检测单向拦截：敌人骰子B指向玩家骰子C，存在另一玩家骰子A（A≠C）指向敌人骰子B，且A速度>B速度
+	# 拦截时B转火打A，B→C连线隐藏，A↔B对拼连线由_update_dice_target_arrow(A)或此处负责创建
+	var interceptor_slot: int = -1
+	for a_slot in range(_dice_targets.size()):
+		if a_slot == player_slot:
+			continue
+		var a_target = _dice_targets[a_slot]
+		if a_target == null:
+			continue
+		if a_target.get("enemy_index") == enemy_idx and a_target.get("slot_index") == enemy_slot:
+			var a_speed: int = _dice_speeds[a_slot] if a_slot < _dice_speeds.size() else 1
+			if a_speed > e_speed:
+				interceptor_slot = a_slot
+				break
+	if interceptor_slot >= 0:
+		# 确保A↔B的ClashArrow存在（可能已由_update_dice_target_arrow(A)创建）
+		var existing_clash = _clash_arrows.get(interceptor_slot)
+		if not existing_clash or not is_instance_valid(existing_clash):
+			var a_start_pos = _dice_nodes[interceptor_slot].global_position + _dice_nodes[interceptor_slot].size * 0.5
+			var clash = ClashArrow.new()
+			root_node.add_child(clash)
+			clash.set_points(a_start_pos, start_pos)
+			clash.set_meta("player_slot", interceptor_slot)
+			clash.set_meta("enemy_idx", enemy_idx)
+			clash.set_meta("enemy_slot", enemy_slot)
+			_clash_arrows[interceptor_slot] = clash
+		# 创建B→C的DragArrow但隐藏（B转火后B→C不显示，保留引用以便拦截解除时恢复）
+		var arrow_i = DragArrow.new()
+		root_node.add_child(arrow_i)
+		arrow_i.start_pos = start_pos
+		arrow_i.end_pos = end_pos
+		arrow_i.is_visible = true
+		arrow_i.set_color(Color(1.0, 0.35, 0.35))
+		arrow_i.set_meta("enemy_idx", enemy_idx)
+		arrow_i.set_meta("enemy_slot", enemy_slot)
+		arrow_i.set_meta("player_slot", player_slot)
+		arrow_i.set_meta("hidden_by_clash", true)
+		arrow_i.visible = false
+		arrow_i.queue_redraw()
+		_update_arrow_visibility()
+		return arrow_i
 	# 单向指向：创建敌方DragArrow（红色）
 	var arrow = DragArrow.new()
 	root_node.add_child(arrow)
@@ -2220,9 +2358,11 @@ func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: in
 	arrow.end_pos = end_pos
 	arrow.is_visible = true
 	arrow.set_color(Color(1.0, 0.35, 0.35))  ## 敌方红色
+	arrow.set_meta("enemy_idx", enemy_idx)
 	arrow.set_meta("enemy_slot", enemy_slot)
 	arrow.set_meta("player_slot", player_slot)
 	arrow.queue_redraw()
+	_update_arrow_visibility()
 	return arrow
 
 ## 更新能量显示（圆点UI：亮=可用, 灰=本回合已用, 暗=不可用）

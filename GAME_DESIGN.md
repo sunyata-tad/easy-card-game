@@ -112,7 +112,7 @@
 - 弃牌：手牌 > 10 时点击结束回合后进入弃牌选择模式
 
 ### 3.2 伤害模型（当前设计）
-- **裸属性 + buff 修正并存**：base_strength/base_dexterity（持久）+ buff 修正（叠加）
+- **裸属性 + buff 修正并存**：base_strength（持久）+ buff 修正（叠加）
 - 完整钩子链计算：`on_attack_start → calc_attack_base → calc_attack_mult → calc_attack_damage → calc_attack_final → on_attack_hit → take_damage → on_attack_end`
 - 受击侧：`on_damage_taken`（易伤）、格挡抵消、`before_death`（可阻止死亡）
 - **单一责任方原则**：vulnerable 只在 take_damage 处理，避免双算

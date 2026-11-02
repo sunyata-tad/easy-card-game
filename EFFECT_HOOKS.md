@@ -111,7 +111,7 @@ if hp <= 0: trigger(HOOK_ON_BEFORE_DEATH, dmg, ctx)   # 可写 ctx.can_die=false
 | `HOOK_CALC_MULT` | `calc_attack_mult` | 当前攻击力 | 攻击力倍率，返回 × 倍率后的值 | — |
 | `HOOK_CALC_ADD` | `calc_attack_damage` | `0` | 攻击力加算，额外伤害从此累加（蓄力钩子注入点） | — |
 | `HOOK_CALC_FINAL` | `calc_attack_final` | 原始伤害 | 最终伤害倍率，返回最终伤害（虚弱 ×0.75 注入点） | — |
-| `HOOK_ON_ATTACK_HIT` | `on_attack_hit` | 最终伤害 | 攻击命中；可写 ctx 记录反击等 | `counter_damage` |
+| `HOOK_ON_ATTACK_HIT` | `on_attack_hit` | 最终伤害 | 攻击命中；可写 ctx 记录命中附加效果 | — |
 | `HOOK_ON_ATTACK_END` | `on_attack_end` | `0` | 攻击结束，用于收尾/清理 | — |
 
 ### 4.2 受击链（防守方）

@@ -30,7 +30,7 @@
 	"_comment_effect_types": {
 		"damage": {
 			"说明": "造成伤害",
-			"参数": "value: 基础伤害值。可选 base_stat(strength/dexterity) + multiplier 基于属性计算",
+			"参数": "value: 基础伤害值。可选 base_stat(strength) + multiplier 基于属性计算",
 			"示例": "{\"effect_type\": \"damage\", \"value\": 8} 或 {\"effect_type\": \"damage\", \"base_stat\": \"strength\", \"multiplier\": 1.0}"
 		},
 		"damage_if_debuff": {
@@ -41,7 +41,7 @@
 		"block": {
 			"说明": "获得护甲",
 			"参数": "value: 护甲值。可选 base_stat + multiplier",
-			"示例": "{\"effect_type\": \"block\", \"value\": 5} 或 {\"effect_type\": \"block\", \"base_stat\": \"dexterity\", \"multiplier\": 1.0}"
+			"示例": "{\"effect_type\": \"block\", \"value\": 5} 或 {\"effect_type\": \"block\", \"base_stat\": \"strength\", \"multiplier\": 1.0}"
 		},
 		"heal": {
 			"说明": "恢复生命值",
@@ -67,10 +67,7 @@
 			"说明": "本回合攻击无视目标护甲",
 			"参数": "value: 固定填 1"
 		},
-		"counter_stance": {
-			"说明": "进入反击架势，本回合格挡时将格挡的伤害值反击给目标",
-			"参数": "value: 固定填 1"
-		},
+
 		"draw": {
 			"说明": "抽牌",
 			"参数": "value: 抽牌数量"
@@ -104,7 +101,7 @@
 		},
 		"apply_buff": {
 			"说明": "施加增益效果",
-			"参数": "buff_id: buff的id (strength/dexterity/weak/vulnerable/poison/regen等), value: 层数"
+			"参数": "buff_id: buff的id (strength/weak/vulnerable/poison/regen等), value: 层数"
 		},
 		"apply_debuff": {
 			"说明": "施加减益效果（与 apply_buff 走同一逻辑）",
@@ -119,7 +116,7 @@
 	"_comment_buff_ids": "========== 可用的 buff_id ==========",
 	"_comment_buffs": {
 		"strength": "力量：攻击时附加层数点伤害（永久）",
-		"dexterity": "敏捷：获得护甲时附加层数点护甲（永久）",
+
 		"weak": "虚弱：造成的最终伤害 ×0.75（持续2回合）",
 		"vulnerable": "易伤：受到的伤害 ×1.5（持续2回合）",
 		"poison": "中毒：每回合结束时受到层数点伤害",

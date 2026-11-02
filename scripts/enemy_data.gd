@@ -4,7 +4,7 @@ class_name EnemyData
 var id: String              ## 敌人唯一 id
 var name: String            ## 显示名称
 var max_hp: int             ## 最大血量
-var ai_type: String         ## AI 类型："aggressive"/"defensive"/"balanced" 等
+var ai_class: String = ""   ## AI 脚本路径（空=通用 EnemyAI；填则 load 该脚本实例化）
 
 var description: String     ## 描述文本
 var art: String = ""        ## 美术资源路径
@@ -19,7 +19,7 @@ func _init(data: Dictionary):
 	id = data.get("id", "")
 	name = data.get("name", "未知敌人")
 	max_hp = data.get("max_hp", 50)
-	ai_type = data.get("ai_type", "passive")
+	ai_class = data.get("ai_class", "")
 
 	description = data.get("description", "")
 	art = data.get("art", "")
@@ -35,7 +35,7 @@ func duplicate() -> EnemyData:
 		"id": id,
 		"name": name,
 		"max_hp": max_hp,
-		"ai_type": ai_type,
+		"ai_class": ai_class,
 
 		"description": description,
 		"art": art,

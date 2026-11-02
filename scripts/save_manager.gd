@@ -107,7 +107,7 @@ func _serialize_game_data() -> Dictionary:
 		"player_max_hp": GameData.player_max_hp,
 		"player_current_hp": GameData.player_current_hp,
 		"player_strength": GameData.player_strength,
-		"player_dexterity": GameData.player_dexterity,
+
 		"gold": GameData.gold,
 		"battles_won": GameData.battles_won,
 		"total_damage_dealt": GameData.total_damage_dealt,
@@ -146,7 +146,7 @@ func apply_game_data(data: Dictionary) -> void:
 	GameData.player_max_hp = game_data.get("player_max_hp", 50)
 	GameData.player_current_hp = game_data.get("player_current_hp", 50)
 	GameData.player_strength = game_data.get("player_strength", 0)
-	GameData.player_dexterity = game_data.get("player_dexterity", 0)
+
 	GameData.gold = game_data.get("gold", 0)
 	GameData.battles_won = game_data.get("battles_won", 0)
 	GameData.total_damage_dealt = game_data.get("total_damage_dealt", 0)
@@ -191,7 +191,7 @@ func apply_game_data(data: Dictionary) -> void:
 	GameData.deck_changed.emit(GameData.player_deck)
 	GameData.hp_changed.emit(GameData.player_current_hp, GameData.player_max_hp)
 	GameData.gold_changed.emit(GameData.gold)
-	GameData.stats_changed.emit(GameData.player_strength, GameData.player_dexterity)
+	GameData.stats_changed.emit(GameData.player_strength)
 	GameData.exp_changed.emit(GameData.player_exp, GameData.get_exp_for_next_level())
 	GameData.level_changed.emit(GameData.player_level)
 	GameData.attribute_points_changed.emit(GameData.player_attribute_points)

@@ -37,7 +37,7 @@ const HOOK_CALC_MULT: String = "calc_attack_mult"
 const HOOK_CALC_ADD: String = "calc_attack_damage"
 ## 最终伤害倍率阶段。value=合并后的原始伤害，回调返回最终伤害（weak ×0.75 注入点）
 const HOOK_CALC_FINAL: String = "calc_attack_final"
-## 攻击命中时触发。value=最终伤害，回调可写 ctx（如 counter_damage 反击值）
+## 攻击命中时触发。value=最终伤害，回调可写 ctx 记录命中附加效果
 const HOOK_ON_ATTACK_HIT: String = "on_attack_hit"
 ## 攻击结束时触发。value=0，用于收尾/清理
 const HOOK_ON_ATTACK_END: String = "on_attack_end"
@@ -46,11 +46,11 @@ const HOOK_ON_ATTACK_END: String = "on_attack_end"
 ## 受击最开始触发（格挡/减伤之前）。value=原始伤害，回调可写 ctx 标记附加效果
 ## （after_image 残像钩子注入点：写 ctx["max_hp_reduction"] 永久降上限）
 const HOOK_ON_DAMAGE_RECEIVED: String = "on_damage_received"
-## 格挡值计算阶段。value=基础格挡，回调返回修正后的格挡（dexterity 敏捷钩子注入点）
+## 格挡值计算阶段。value=基础格挡，回调返回修正后的格挡
 const HOOK_CALC_BLOCK: String = "calc_attack_block"
 ## 受到伤害时触发。value=伤害值，回调返回修正后的伤害（vulnerable 易伤 ×1.5 注入点）
 const HOOK_ON_DAMAGE_TAKEN: String = "on_damage_taken"
-## 格挡抵消伤害时触发。value=被格挡的伤害，回调可写 ctx（counter_stance 反击注入点）
+## 格挡抵消伤害时触发。value=被格挡的伤害，回调可写 ctx 记录格挡反应效果
 const HOOK_ON_BLOCKED: String = "on_blocked"
 ## 死亡前触发。value=致死伤害，回调写 ctx["can_die"]=false 可阻止死亡（保 1 血）
 const HOOK_ON_BEFORE_DEATH: String = "before_death"
@@ -71,6 +71,20 @@ const HOOK_ON_DECK_EXHAUSTED: String = "on_deck_exhausted"
 ## 战斗胜利时触发。value=0，回调可写 ctx（终末轮回觉醒后生命设为上限50%注入点）
 const HOOK_ON_BATTLE_VICTORY: String = "on_battle_victory"
 
+## ==================== 敌人 AI 钩子（挂在 EnemyUnit.hook_chain） ====================
+## 出牌资格判定。value=true(可出)；回调返回 false 阻止该槽位出牌（眩晕/沉默/冻结注入点）
+const HOOK_AI_CAN_PLAY: String = "ai_can_play"
+## 强制选牌。value=null；回调返回 CardData 则强制出该牌，返回 null 交还通用逻辑（"下回合必出 X"计划注入点）
+const HOOK_AI_PICK_CARD_OVERRIDE: String = "ai_pick_card_override"
+## 选牌权重。value=1.0；回调返回修正后的权重，通用逻辑按权重抽样（牌组优先级/低血偏防御注入点）
+const HOOK_AI_CARD_WEIGHT: String = "ai_card_weight"
+## 强制目标骰子。value=null；回调返回 {slot_index} 则强制指向该玩家骰子，返回 null 交还通用逻辑（集火注入点）
+const HOOK_AI_TARGET_DICE_OVERRIDE: String = "ai_target_dice_override"
+## 目标骰子权重。value=1.0；回调返回修正后的权重，通用逻辑按权重抽样（嘲讽吸引/恐惧驱散注入点）
+const HOOK_AI_TARGET_DICE_WEIGHT: String = "ai_target_dice_weight"
+## 敌人出牌后事件。value=0；回调可读 ctx 记录状态/触发条件（条件触发器注入点）
+const HOOK_AI_ON_PLAYED: String = "ai_on_played"
+
 ## ==================== 钩子文档列表（名字 + 注释） ====================
 ## 每条字段：name(钩子名) / stage(所属阶段) / value(传入值) / desc(注释) / ctx(可写上下文标记)
 static var _HOOK_DOCS: Array = [
@@ -90,8 +104,8 @@ static var _HOOK_DOCS: Array = [
 	 "desc": "最终伤害倍率，返回最终伤害（虚弱 ×0.75 注入点）",
 	 "ctx": "-"},
 	{"name": HOOK_ON_ATTACK_HIT, "stage": "攻击链", "value": "最终伤害",
-	 "desc": "攻击命中，可写 ctx 记录反击等（反击架势注入点）",
-	 "ctx": "counter_damage"},
+	 "desc": "攻击命中，可写 ctx 记录命中附加效果",
+	 "ctx": "-"},
 	{"name": HOOK_ON_ATTACK_END, "stage": "攻击链", "value": "0",
 	 "desc": "攻击结束，用于收尾/清理",
 	 "ctx": "-"},
@@ -99,14 +113,14 @@ static var _HOOK_DOCS: Array = [
 	 "desc": "受击最开始（格挡/减伤前），可写 ctx 标记附加效果（残像永久降上限注入点）",
 	 "ctx": "max_hp_reduction"},
 	{"name": HOOK_CALC_BLOCK, "stage": "受击链", "value": "基础格挡",
-	 "desc": "格挡值计算，返回修正后的格挡（敏捷钩子注入点）",
+	 "desc": "格挡值计算，返回修正后的格挡",
 	 "ctx": "-"},
 	{"name": HOOK_ON_DAMAGE_TAKEN, "stage": "受击链", "value": "伤害值",
 	 "desc": "受到伤害，返回修正后的伤害（易伤 ×1.5 注入点）",
 	 "ctx": "source_type"},
 	{"name": HOOK_ON_BLOCKED, "stage": "受击链", "value": "被格挡伤害",
-	 "desc": "格挡抵消时触发，可写 ctx 记录反击等（反击架势注入点）",
-	 "ctx": "counter_damage"},
+	 "desc": "格挡抵消时触发，可写 ctx 记录格挡反应效果",
+	 "ctx": "-"},
 	{"name": HOOK_ON_BEFORE_DEATH, "stage": "受击链", "value": "致死伤害",
 	 "desc": "死亡前判定，写 ctx.can_die=false 可阻止死亡",
 	 "ctx": "can_die"},
@@ -128,6 +142,24 @@ static var _HOOK_DOCS: Array = [
 	{"name": HOOK_ON_BATTLE_VICTORY, "stage": "流程", "value": "0",
 	 "desc": "战斗胜利时触发，可写 ctx 执行胜利时效果（终末轮回觉醒后生命设为上限50%注入点）",
 	 "ctx": "hp_set_ratio"},
+	{"name": HOOK_AI_CAN_PLAY, "stage": "敌人AI", "value": "true",
+	 "desc": "出牌资格判定，返回 false 阻止该槽位出牌（眩晕/沉默注入点）",
+	 "ctx": "enemy, slot_index"},
+	{"name": HOOK_AI_PICK_CARD_OVERRIDE, "stage": "敌人AI", "value": "null",
+	 "desc": "强制选牌，返回 CardData 则强制出该牌，返回 null 交还通用逻辑（下回合必出X计划注入点）",
+	 "ctx": "enemy, hand, available_energy, slot_index"},
+	{"name": HOOK_AI_CARD_WEIGHT, "stage": "敌人AI", "value": "1.0",
+	 "desc": "选牌权重，返回修正后的权重，通用逻辑按权重抽样（牌组优先级注入点）",
+	 "ctx": "enemy, card, slot_index"},
+	{"name": HOOK_AI_TARGET_DICE_OVERRIDE, "stage": "敌人AI", "value": "null",
+	 "desc": "强制目标骰子，返回 {slot_index} 则强制指向，返回 null 交还通用逻辑（集火注入点）",
+	 "ctx": "enemy, card, slot_index, player_slots"},
+	{"name": HOOK_AI_TARGET_DICE_WEIGHT, "stage": "敌人AI", "value": "1.0",
+	 "desc": "目标骰子权重，返回修正后的权重，通用逻辑按权重抽样（嘲讽吸引注入点）",
+	 "ctx": "enemy, card, slot_index, player_slot"},
+	{"name": HOOK_AI_ON_PLAYED, "stage": "敌人AI", "value": "0",
+	 "desc": "敌人出牌后事件，可读 ctx 记录状态/触发条件（条件触发器注入点）",
+	 "ctx": "enemy, card, slot_index, target_dice"},
 ]
 
 ## 判断钩子名是否为已注册/已文档化的钩子（用于 HookChain 调用前校验）
