@@ -1967,8 +1967,8 @@ func show_clash_resolve_animation(card_a: CardData, card_b: CardData, is_player_
 	var gap := 24.0
 	var total_w: float = card_size_a.x + gap + card_size_b.x
 	var left_x: float = vp.x * 0.5 - total_w * 0.5
-	var target_a := Vector2(left_x + card_size_a.x * 0.5, vp.y * 0.5) - (1.0 - card_scale) * Vector2(node_a.size.x / 2, node_a.size.y / 2)
-	var target_b := Vector2(left_x + card_size_a.x + gap + card_size_b.x * 0.5, vp.y * 0.5) - (1.0 - card_scale) * Vector2(node_b.size.x / 2, node_b.size.y / 2)
+	var target_a := Vector2(left_x, vp.y * 0.5 - card_size_a.y * 0.5)
+	var target_b := Vector2(left_x + card_size_a.x + gap, vp.y * 0.5 - card_size_b.y * 0.5)
 
 	var prep_a := _prep_card_for_resolve(node_a, target_a, card_scale)
 	var prep_b := _prep_card_for_resolve(node_b, target_b, card_scale)
@@ -2055,7 +2055,7 @@ func show_resolve_animation(card: CardData, is_player: bool, sources: Dictionary
 	var card_size = card_node.size * card_scale
 	card_node.pivot_offset = Vector2(card_node.size.x / 2, card_node.size.y / 2)
 	var desired_pos = Vector2(vp.x * 0.5 - card_size.x / 2, vp.y * 0.5 - card_size.y / 2)
-	var target_gp = desired_pos - (1.0 - card_scale) * card_node.pivot_offset
+	var target_gp = desired_pos
 
 
 	# 飞入动画起点：卡牌当前位置（骰子上），若无效则从屏幕底部飞入
