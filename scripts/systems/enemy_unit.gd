@@ -116,6 +116,7 @@ func heal(amount: int) -> int:
 	var healed = current_hp - old_hp
 	if healed > 0:
 		hp_changed.emit(current_hp, max_hp)
+		hook_chain.trigger(HookRegistry.HOOK_ON_HEAL, healed, {"source_type": "heal"})
 	return healed
 
 ## 重置格挡值为 0

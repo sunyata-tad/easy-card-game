@@ -56,6 +56,8 @@ const HOOK_ON_BLOCKED: String = "on_blocked"
 const HOOK_ON_BEFORE_DEATH: String = "before_death"
 ## 击杀敌人时触发。value=致死伤害，回调可写 ctx（贪食/契约 max_hp 奖惩注入点）
 const HOOK_ON_KILL_ENEMY: String = "on_kill_enemy"
+## 治疗完成后触发。value=实际治疗量，回调可写 ctx 记录附加效果（治疗反应注入点）
+const HOOK_ON_HEAL: String = "on_heal"
 
 ## ==================== 规则门钩子（全局判定流程） ====================
 ## 弃牌规则门。value=需弃牌数；回调写 ctx["block_discard"]=true 阻止弃牌（no_discard 注入点）
@@ -127,6 +129,9 @@ static var _HOOK_DOCS: Array = [
 	{"name": HOOK_ON_KILL_ENEMY, "stage": "受击链", "value": "致死伤害",
 	 "desc": "击杀敌人时触发，可写 ctx 记录奖惩（贪食/契约 max_hp 奖惩注入点）",
 	 "ctx": "max_hp_gain, max_hp_loss"},
+	{"name": HOOK_ON_HEAL, "stage": "受击链", "value": "实际治疗量",
+	 "desc": "治疗完成后触发，可写 ctx 记录附加效果（治疗反应注入点）",
+	 "ctx": "source_type"},
 	{"name": HOOK_CHECK_DISCARD, "stage": "规则门", "value": "需弃牌数",
 	 "desc": "弃牌规则门，写 ctx.block_discard=true 阻止弃牌（不弃注入点）",
 	 "ctx": "block_discard"},

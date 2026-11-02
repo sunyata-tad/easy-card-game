@@ -184,13 +184,12 @@ func _resolve_block(base_block: int, source, target) -> Dictionary:
 	elif target is EnemyUnit: target.gain_block(final_block); block_gained.emit(target, final_block)
 	return {"success": true, "value": final_block, "target": target}
 
-## 结算治疗效果
+## 结算治疗效果（倍率修正与钩子在 target.heal() 内部完成）
 func _resolve_heal(base_heal: int, source, target) -> Dictionary:
-	var heal_mult: float = 1.0
-	if target is PlayerManager: heal_mult = target.buff_manager.get_mult("heal")
-	var final_heal = int(base_heal * heal_mult)
-	if target is PlayerManager: var actual = target.heal(final_heal); healing_done.emit(target, actual); return {"success": true, "value": actual, "target": target}
-	elif target is EnemyUnit: var actual = target.heal(final_heal); healing_done.emit(target, actual); return {"success": true, "value": actual, "target": target}
+	if target is PlayerManager or target is EnemyUnit:
+		var actual = target.heal(base_heal)
+		healing_done.emit(target, actual)
+		return {"success": true, "value": actual, "target": target}
 	return {"success": false, "value": 0}
 
 ## 永久攻击力提升（走 increase_strength 方法，触发 strength_changed 信号让其他效果可反应）

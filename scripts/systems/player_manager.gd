@@ -102,7 +102,10 @@ func heal(amount: int) -> int:
 	var old_hp = current_hp
 	current_hp = mini(current_hp + actual_heal, max_hp)
 	var healed = current_hp - old_hp
-	if healed > 0: hp_changed.emit(current_hp, max_hp); player_healed.emit(healed)
+	if healed > 0:
+		hp_changed.emit(current_hp, max_hp)
+		player_healed.emit(healed)
+		hook_chain.trigger(HookRegistry.HOOK_ON_HEAL, healed, {"source_type": "heal"})
 	return healed
 
 func reset_block() -> void: block = 0; block_changed.emit(block)

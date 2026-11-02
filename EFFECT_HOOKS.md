@@ -118,9 +118,11 @@ if hp <= 0: trigger(HOOK_ON_BEFORE_DEATH, dmg, ctx)   # 可写 ctx.can_die=false
 
 | 常量 | 钩子名 | 传入 value | 注释 | 可用 ctx 标记 |
 |------|--------|-----------|------|--------------|
-| `HOOK_CALC_BLOCK` | `calc_attack_block` | 基础格挡 | 格挡值计算，返回修正后的格挡（敏捷钩子注入点） | — |
+| `HOOK_CALC_BLOCK` | `calc_attack_block` | 基础格挡 | 格挡值计算，返回修正后的格挡 | — |
 | `HOOK_ON_DAMAGE_TAKEN` | `on_damage_taken` | 伤害值 | 受到伤害，返回修正后的伤害（易伤 ×1.5 注入点） | `source_type` |
 | `HOOK_ON_BEFORE_DEATH` | `before_death` | 致死伤害 | 死亡前判定，写 `ctx.can_die=false` 阻止死亡（保 1 血） | `can_die` |
+| `HOOK_ON_KILL_ENEMY` | `on_kill_enemy` | 致死伤害 | 击杀敌人时触发，可写 ctx 记录奖惩（贪食/契约 max_hp 奖惩注入点） | `max_hp_gain`、`max_hp_loss` |
+| `HOOK_ON_HEAL` | `on_heal` | 实际治疗量 | 治疗完成后触发，可写 ctx 记录附加效果（治疗反应注入点） | `source_type` |
 
 ### 4.3 规则门（全局判定）
 
