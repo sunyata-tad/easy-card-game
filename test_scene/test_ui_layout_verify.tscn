@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3 uid="uid://b8ui_layout_verify"]
-
-[ext_resource type="Script" path="res://test_scene/test_ui_layout_verify.gd" id="1"]
-
-[node name="TestUILayoutVerify" type="Control"]
-script = ExtResource("1")

@@ -43,18 +43,33 @@ const HOOK_ON_ATTACK_HIT: String = "on_attack_hit"
 const HOOK_ON_ATTACK_END: String = "on_attack_end"
 
 ## ==================== 受击链钩子（防守方流程） ====================
+## 受击最开始触发（格挡/减伤之前）。value=原始伤害，回调可写 ctx 标记附加效果
+## （after_image 残像钩子注入点：写 ctx["max_hp_reduction"] 永久降上限）
+const HOOK_ON_DAMAGE_RECEIVED: String = "on_damage_received"
 ## 格挡值计算阶段。value=基础格挡，回调返回修正后的格挡（dexterity 敏捷钩子注入点）
 const HOOK_CALC_BLOCK: String = "calc_attack_block"
 ## 受到伤害时触发。value=伤害值，回调返回修正后的伤害（vulnerable 易伤 ×1.5 注入点）
 const HOOK_ON_DAMAGE_TAKEN: String = "on_damage_taken"
+## 格挡抵消伤害时触发。value=被格挡的伤害，回调可写 ctx（counter_stance 反击注入点）
+const HOOK_ON_BLOCKED: String = "on_blocked"
 ## 死亡前触发。value=致死伤害，回调写 ctx["can_die"]=false 可阻止死亡（保 1 血）
 const HOOK_ON_BEFORE_DEATH: String = "before_death"
+## 击杀敌人时触发。value=致死伤害，回调可写 ctx（贪食/契约 max_hp 奖惩注入点）
+const HOOK_ON_KILL_ENEMY: String = "on_kill_enemy"
 
 ## ==================== 规则门钩子（全局判定流程） ====================
 ## 弃牌规则门。value=需弃牌数；回调写 ctx["block_discard"]=true 阻止弃牌（no_discard 注入点）
 const HOOK_CHECK_DISCARD: String = "check_discard"
 ## 战斗结束判定。value=0；回调可改写 ctx（should_end / result / reason）
 const HOOK_CHECK_BATTLE_END: String = "check_battle_end"
+
+## ==================== 流程钩子（战斗流程级，挂在 BattleController.hook_chain） ====================
+## 抽牌数计算阶段。value=默认抽牌数，回调返回修正后的抽牌数（终末轮回觉醒后抽到满手注入点）
+const HOOK_ON_DRAW_COUNT: String = "on_draw_count"
+## 牌组耗尽时触发。value=0，回调可写 ctx["should_die"]=true 改写死亡条件（终末轮回觉醒后牌组空死亡注入点）
+const HOOK_ON_DECK_EXHAUSTED: String = "on_deck_exhausted"
+## 战斗胜利时触发。value=0，回调可写 ctx（终末轮回觉醒后生命设为上限50%注入点）
+const HOOK_ON_BATTLE_VICTORY: String = "on_battle_victory"
 
 ## ==================== 钩子文档列表（名字 + 注释） ====================
 ## 每条字段：name(钩子名) / stage(所属阶段) / value(传入值) / desc(注释) / ctx(可写上下文标记)
@@ -80,21 +95,39 @@ static var _HOOK_DOCS: Array = [
 	{"name": HOOK_ON_ATTACK_END, "stage": "攻击链", "value": "0",
 	 "desc": "攻击结束，用于收尾/清理",
 	 "ctx": "-"},
+	{"name": HOOK_ON_DAMAGE_RECEIVED, "stage": "受击链", "value": "原始伤害",
+	 "desc": "受击最开始（格挡/减伤前），可写 ctx 标记附加效果（残像永久降上限注入点）",
+	 "ctx": "max_hp_reduction"},
 	{"name": HOOK_CALC_BLOCK, "stage": "受击链", "value": "基础格挡",
 	 "desc": "格挡值计算，返回修正后的格挡（敏捷钩子注入点）",
 	 "ctx": "-"},
 	{"name": HOOK_ON_DAMAGE_TAKEN, "stage": "受击链", "value": "伤害值",
 	 "desc": "受到伤害，返回修正后的伤害（易伤 ×1.5 注入点）",
 	 "ctx": "source_type"},
+	{"name": HOOK_ON_BLOCKED, "stage": "受击链", "value": "被格挡伤害",
+	 "desc": "格挡抵消时触发，可写 ctx 记录反击等（反击架势注入点）",
+	 "ctx": "counter_damage"},
 	{"name": HOOK_ON_BEFORE_DEATH, "stage": "受击链", "value": "致死伤害",
 	 "desc": "死亡前判定，写 ctx.can_die=false 可阻止死亡",
 	 "ctx": "can_die"},
+	{"name": HOOK_ON_KILL_ENEMY, "stage": "受击链", "value": "致死伤害",
+	 "desc": "击杀敌人时触发，可写 ctx 记录奖惩（贪食/契约 max_hp 奖惩注入点）",
+	 "ctx": "max_hp_gain, max_hp_loss"},
 	{"name": HOOK_CHECK_DISCARD, "stage": "规则门", "value": "需弃牌数",
 	 "desc": "弃牌规则门，写 ctx.block_discard=true 阻止弃牌（不弃注入点）",
 	 "ctx": "block_discard"},
 	{"name": HOOK_CHECK_BATTLE_END, "stage": "规则门", "value": "0",
 	 "desc": "战斗结束判定，可改写结束条件与结果",
 	 "ctx": "should_end, result, reason"},
+	{"name": HOOK_ON_DRAW_COUNT, "stage": "流程", "value": "默认抽牌数",
+	 "desc": "抽牌数计算，返回修正后的抽牌数（终末轮回觉醒后抽到满手注入点）",
+	 "ctx": "-"},
+	{"name": HOOK_ON_DECK_EXHAUSTED, "stage": "流程", "value": "0",
+	 "desc": "牌组耗尽时触发，写 ctx.should_die=true 改写死亡条件（终末轮回觉醒后牌组空死亡注入点）",
+	 "ctx": "should_die"},
+	{"name": HOOK_ON_BATTLE_VICTORY, "stage": "流程", "value": "0",
+	 "desc": "战斗胜利时触发，可写 ctx 执行胜利时效果（终末轮回觉醒后生命设为上限50%注入点）",
+	 "ctx": "hp_set_ratio"},
 ]
 
 ## 判断钩子名是否为已注册/已文档化的钩子（用于 HookChain 调用前校验）

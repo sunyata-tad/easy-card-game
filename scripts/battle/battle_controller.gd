@@ -303,7 +303,7 @@ func on_turn_start_clicked() -> void:
 	if not state_machine.is_player_select():
 		return
 	if ui_controller and ui_controller.has_unresolved_dice_targets():
-		ui_controller.show_state_message("请先为攻击卡选择对拼目标（点击金色高亮的敌方骰子），或卸载该卡牌", 2.5)
+
 		return
 	confirm_player_plays()
 
@@ -624,7 +624,7 @@ func _on_ui_card_played(card: CardData, target) -> void:
 			ui_controller.load_card_to_dice(card, card_node)
 			_update_new_flow_hud()
 		else:
-			ui_controller.show_state_message("请先点击一个骰子再打出卡牌", 1.2)
+			pass
 
 func _on_ui_card_cancelled(card: CardData) -> void:
 
@@ -650,7 +650,7 @@ func _on_ui_card_dropped(card: CardData, target) -> void:
 		else:
 			if card_node and card_node.has_method("reset_position"):
 				card_node.reset_position()
-			ui_controller.show_state_message("请先点击一个骰子再打出卡牌", 1.2)
+
 
 
 func _on_ui_enemy_selected(enemy: EnemyUnit) -> void:
@@ -761,7 +761,9 @@ func _resolve_all_plays() -> void:
 					# 双方都无伤害不拦截（无抵消意义）
 					if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(play_b.card) == 0:
 						continue
-					play_b.target = play_a.source
+					# self类型卡牌保持原target（自己），不改为拦截方
+					if play_b.card.target_type != "self":
+						play_b.target = play_a.source
 					clash_pairs.append([play_a, play_b])
 					intercept_used[i] = true
 					intercept_used[j] = true
@@ -771,7 +773,9 @@ func _resolve_all_plays() -> void:
 				elif _is_intercept_pair(play_b, play_a):
 					if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(play_b.card) == 0:
 						continue
-					play_a.target = play_b.source
+					# self类型卡牌保持原target（自己），不改为拦截方
+					if play_a.card.target_type != "self":
+						play_a.target = play_b.source
 					clash_pairs.append([play_b, play_a])
 					intercept_used[i] = true
 					intercept_used[j] = true
@@ -790,11 +794,14 @@ func _resolve_all_plays() -> void:
 	for play in unlinked:
 		print("[CLASH] unlinked: %s(dmg=%d,spd=%d,is_player=%d target_dice=%s)" % [play.card.name, _extract_damage_value(play.card), play.speed, int(play.is_player), str(play.target_dice)])
 	# 2. 构建执行列表（对拼对+未连线），按最高速度↓排序
+	# 无伤害unlinked卡牌（block/heal等防御效果）优先执行（sort_speed=999），确保在伤害结算前生效
 	var exec_list: Array = []
 	for pair in clash_pairs:
 		exec_list.append({"type": "clash", "plays": pair, "sort_speed": max(pair[0].speed, pair[1].speed)})
 	for play in unlinked:
-		exec_list.append({"type": "single", "plays": [play], "sort_speed": play.speed})
+		var dmg = _extract_damage_value(play.card)
+		var sp = 999 if dmg == 0 else play.speed
+		exec_list.append({"type": "single", "plays": [play], "sort_speed": sp})
 	exec_list.sort_custom(func(a, b): return a.sort_speed > b.sort_speed)
 	# 3. 依次执行
 	var battle_ended := false
@@ -906,16 +913,31 @@ func _resolve_clash_pair(play_a: Dictionary, play_b: Dictionary) -> void:
 	elif dmg_b > dmg_a:
 		actual_dmg_b = dmg_b - dmg_a
 	print("[CLASH] resolve: %s(dmg=%d→%d) vs %s(dmg=%d→%d)" % [play_a.card.name, dmg_a, actual_dmg_a, play_b.card.name, dmg_b, actual_dmg_b])
-	# 执行顺序：一方无伤害时先结算无伤害方效果，再结算有伤害方伤害；双方都有伤害按速度排序
+	# 同时播放两张卡的结算动画（左右并排）
+	if ui_controller:
+		await ui_controller.show_clash_resolve_animation(
+			play_a.card, play_b.card,
+			play_a.source is PlayerManager, play_b.source is PlayerManager,
+			_get_effect_sources(play_a.card, play_a.source, play_a.target),
+			_get_effect_sources(play_b.card, play_b.source, play_b.target),
+			play_a.slot_index, play_b.slot_index,
+			play_a.get("enemy_index", -1), play_b.get("enemy_index", -1)
+		)
+	# 效果依次执行（会改变HP等状态，有先后）：一方无伤害时先结算无伤害方效果，再结算有伤害方伤害；双方都有伤害按速度排序
 	var ordered: Array = [play_a, play_b]
+	var ordered_dmg: Array = [actual_dmg_a, actual_dmg_b]
 	if dmg_a == 0 and dmg_b > 0:
 		ordered = [play_a, play_b]
+		ordered_dmg = [actual_dmg_a, actual_dmg_b]
 	elif dmg_b == 0 and dmg_a > 0:
 		ordered = [play_b, play_a]
+		ordered_dmg = [actual_dmg_b, actual_dmg_a]
 	elif play_b.speed > play_a.speed:
 		ordered = [play_b, play_a]
-	var overrides = {play_a: actual_dmg_a, play_b: actual_dmg_b}
-	for play in ordered:
+		ordered_dmg = [actual_dmg_b, actual_dmg_a]
+	for i in range(ordered.size()):
+		var play = ordered[i]
+		var actual_dmg: int = ordered_dmg[i]
 		var card: CardData = play.card
 		var source = play.source
 		var target = play.target
@@ -927,9 +949,7 @@ func _resolve_clash_pair(play_a: Dictionary, play_b: Dictionary) -> void:
 			continue
 		if target is PlayerManager and target.is_dead:
 			continue
-		if ui_controller:
-			await ui_controller.show_resolve_animation(card, source is PlayerManager, _get_effect_sources(card, source, target), play.slot_index, play.get("enemy_index", -1))
-		var effects_to_use = _clone_effects_with_damage_override(card, overrides[play])
+		var effects_to_use = _clone_effects_with_damage_override(card, actual_dmg)
 		var results = effect_resolver.resolve_effects(effects_to_use, source, target)
 		for r in results:
 			if r is Dictionary and r.get("pending", false):

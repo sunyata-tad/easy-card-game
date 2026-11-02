@@ -17,7 +17,7 @@ var head_color: Color = Color(0.6, 0.85, 1.0, 1.0)    ## 箭头颜色
 var glow_width: float = 10.0          ## 发光线宽
 var line_width: float = 3.5           ## 主线线宽
 var head_size: float = 18.0           ## 箭头尺寸
-var start_radius: float = 6.0         ## 起点圆圈半径
+
 
 const CURVE_SEGMENTS := 28            ## 曲线采样段数
 
@@ -45,9 +45,7 @@ func _compute_control() -> Vector2:
 	var distance := diff.length()
 	if distance < 0.001:
 		return mid
-	var direction := diff / distance
-	var perp := Vector2(-direction.y, direction.x)
-	return mid + perp * distance * arc_ratio
+	return mid + Vector2(0, -distance * arc_ratio)
 
 ## 采样曲线上所有点
 func _sample_curve(p0: Vector2, p1: Vector2, p2: Vector2) -> PackedVector2Array:
@@ -82,12 +80,7 @@ func _draw():
 			continue
 		draw_line(pts[i], pts[i + 1], line_color, line_width, true)
 
-	# 2. 起点圆圈（双层发光）
-	draw_circle(start_pos, start_radius + 3, Color(glow_color.r, glow_color.g, glow_color.b, 0.2))
-	draw_circle(start_pos, start_radius, line_color)
-	draw_circle(start_pos, start_radius - 2, Color(0.05, 0.05, 0.08, 0.9))
-
-	# 3. 箭头：沿曲线终点切线方向，凹底三角
+	# 2. 箭头：沿曲线终点切线方向，凹底三角
 	var direction := _bezier_tangent(1.0, p0, p1, p2)
 	if direction == Vector2.ZERO:
 		direction = diff / distance

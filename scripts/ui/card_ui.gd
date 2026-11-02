@@ -661,6 +661,27 @@ func reset_position():
 	modulate = Color.WHITE
 	z_index = 0
 
+## 仅重置交互状态和缩放/旋转，不重置position（reparent后由布局系统处理位置）
+func reset_state_only():
+	_hide_buff_tooltip()
+
+	pivot_offset = Vector2(size.x / 2.0, size.y)
+	scale = original_scale
+	rotation_degrees = original_rotation
+	is_dragging = false
+	is_pressed = false
+	is_awaiting_target = false
+	is_playing_animation = false
+	is_selected = false
+	is_hovered = false
+
+	_clear_interacting()
+
+	if press_tween and press_tween.is_valid():
+		press_tween.kill()
+	modulate = Color.WHITE
+	z_index = 0
+
 
 ## 仅清理交互状态标志，不重置位置/缩放（打出动画接管位置时使用）
 func clear_interaction_state():

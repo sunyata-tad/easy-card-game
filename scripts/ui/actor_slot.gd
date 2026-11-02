@@ -44,6 +44,7 @@ func setup(p_actor, p_is_player: bool = false) -> void:
 	_update_energy_display()
 	_update_buff_bar()
 
+
 func _load_sprite() -> void:
 	if sprite == null:
 		return
@@ -331,6 +332,8 @@ func set_highlight_for_target(valid: bool):
 	else:
 		modulate = NORMAL_COLOR
 		z_index = 0
+
+
 
 ## 飘字：伤害(红)/治疗(绿)/护甲(蓝)
 func show_damage_number(amount: int, kind: String = "damage"):
