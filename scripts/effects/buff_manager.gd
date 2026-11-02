@@ -32,6 +32,22 @@ var DURATION_STACK_BUFFS: Array = ["weak", "vulnerable"]
 ## generator 接收 (has_damage, has_block, is_source) 返回标注文本或 null
 var _source_annotations: Array = []
 
+## buff 来源标注配置缓存（从 buffs.json 加载，数据驱动）
+static var _buff_source_configs: Dictionary = {}
+static var _configs_loaded: bool = false
+
+static func _load_source_configs() -> void:
+	if _configs_loaded:
+		return
+	var bf = load("res://data/buffs.json")
+	if bf:
+		var bd: Dictionary = bf.data if bf is JSON else bf
+		for bid in bd.get("buffs", {}):
+			var binfo = bd["buffs"][bid]
+			if binfo.has("source_annotation"):
+				_buff_source_configs[bid] = binfo["source_annotation"]
+	_configs_loaded = true
+
 func _init(target_hook_chain: HookChain = null):
 	hook_chain = target_hook_chain
 
@@ -41,34 +57,48 @@ func _hook_id(buff_id: String, suffix: String = "") -> String:
 
 ## 根据 buff 类型在 HookChain 中注册对应的攻击计算回调
 ## 各个 buff 的计算阶段和公式在这里定义
+## 来源标注从 buffs.json 的 source_annotation 字段数据驱动加载（见 _register_source_annotation_from_json）
 func _register_buff_hook(buff: BuffData) -> void:
 	if hook_chain == null: return
 	match buff.id:
 		"strength":
 			hook_chain.register(HookRegistry.HOOK_CALC_ADD, func(v, _c): return v + buff.stacks, 10, _hook_id("strength"))
-			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "伤害+%d" % buff.stacks if is_src and has_dmg and buff.stacks != 0 else null)
-
 		"weak":
 			hook_chain.register(HookRegistry.HOOK_CALC_FINAL, func(v, _c): return maxi(1, int(v * 0.75)), 20, _hook_id("weak"))
-			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "伤害×0.75" if is_src and has_dmg else null)
 		"vulnerable":
 			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_TAKEN, func(v, _c): return maxi(1, int(v * 1.5)), 20, _hook_id("vulnerable"))
-			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "受到伤害×1.5" if not is_src and has_dmg else null)
 		"ignore_block":
 			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_START, func(v, c): c["ignore_block"] = true; return v, 50, _hook_id("ignore_block"))
-			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "无视格挡" if is_src and has_dmg else null)
-
 		"no_discard":
 			hook_chain.register(HookRegistry.HOOK_CHECK_DISCARD, func(v, c): c["block_discard"] = true; return v, 100, _hook_id("no_discard"))
 		"after_image":
 			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, func(v, c): c["max_hp_reduction"] = v; return v, 10, _hook_id("after_image"))
 		"thin_burial":
 			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_HIT, func(v, c): c["prevent_target_death"] = true; return v, 60, _hook_id("thin_burial"))
-			_register_source_annotation(buff, func(has_dmg, _has_blk, is_src): return "薄葬" if is_src and has_dmg else null)
 
-## 注册来源标注回调（与数值钩子分离，新buff注册时一并注册标注）
-func _register_source_annotation(buff: BuffData, generator: Callable) -> void:
-	_source_annotations.append({"buff_id": buff.id, "generator": generator})
+## 从 buffs.json 的 source_annotation 配置生成来源标注回调（数据驱动）
+## 配置字段：text（模板，{stacks} 替换层数）、is_source/is_target（作用方）、requires_damage/requires_block（需要伤害/格挡）、requires_nonzero_stacks
+func _register_source_annotation_from_json(buff: BuffData) -> void:
+	_load_source_configs()
+	var cfg = _buff_source_configs.get(buff.id, {})
+	if cfg.is_empty():
+		return
+	var text_template: String = cfg.get("text", "")
+	var need_source: bool = cfg.get("is_source", false)
+	var need_target: bool = cfg.get("is_target", false)
+	var req_damage: bool = cfg.get("requires_damage", false)
+	var req_block: bool = cfg.get("requires_block", false)
+	var req_nonzero: bool = cfg.get("requires_nonzero_stacks", false)
+	var bid := buff.id
+	var bref := buff
+	_source_annotations.append({"buff_id": bid, "generator": func(has_dmg, has_blk, is_src):
+		if need_source and not is_src: return null
+		if need_target and is_src: return null
+		if req_damage and not has_dmg: return null
+		if req_block and not has_blk: return null
+		if req_nonzero and bref.stacks == 0: return null
+		return text_template.replace("{stacks}", str(bref.stacks))
+	})
 
 ## 获取所有来源标注：遍历已注册的标注回调，调用 generator 生成标注文本
 func get_source_annotations(has_damage: bool, has_block: bool, is_source: bool) -> Array:
@@ -116,6 +146,7 @@ func apply_buff(buff: BuffData) -> void:
 	else:
 		# 新的 buff：先深拷贝一份再存储，避免外部修改影响内部状态
 		var new_buff = buff.duplicate(); buffs.append(new_buff); _register_buff_hook(new_buff)
+		_register_source_annotation_from_json(new_buff)
 	buff_applied.emit(buff); buffs_changed.emit()
 
 ## 移除指定 buff

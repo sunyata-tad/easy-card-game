@@ -749,68 +749,14 @@ func _show_buff_tooltip() -> void:
 	if card_data == null or is_dragging or is_awaiting_target or is_select_mode:
 		return
 	_hide_buff_tooltip()
-
-	var infos = CardInfoBox.get_keyword_infos(card_data)
-	if infos.is_empty():
-		return
-
-	var canvas := get_tree().root
-	var gp := global_position
-	var vp := get_viewport_rect().size
-
-	var panel_width := 170
-	var px := gp.x + size.x * 1.4 + 8
-	var py := gp.y + size.y * 0.2
-
-	for info in infos:
-		var full_text := "%s：%s" % [info.name, info.desc]
-		var chars_per_line := int((panel_width - 16) / 12.0)
-		var line_count := maxi(1, ceili(float(full_text.length()) / chars_per_line))
-		var panel_height := line_count * 16 + 16
-
-		var panel := PanelContainer.new()
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.06, 0.06, 0.1, 0.96)
-		style.set_corner_radius_all(6)
-		style.set_content_margin_all(8)
-		style.border_color = Color(0.5, 0.5, 0.6, 1.0)
-		style.border_width_top = 1
-		style.border_width_bottom = 1
-		style.border_width_left = 1
-		style.border_width_right = 1
-		style.shadow_color = Color(0, 0, 0, 0.4)
-		style.shadow_size = 4
-		style.shadow_offset = Vector2(0, 2)
-		panel.add_theme_stylebox_override("panel", style)
-		panel.custom_minimum_size = Vector2(panel_width, panel_height)
-
-		var rtl := RichTextLabel.new()
-		rtl.bbcode_enabled = true
-		rtl.fit_content = true
-		rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		rtl.text = "[b]%s[/b]：%s" % [info.name, info.desc]
-		rtl.add_theme_color_override("default_color", Color(0.85, 0.88, 0.92))
-		rtl.add_theme_font_size_override("normal_font_size", 12)
-		rtl.add_theme_font_size_override("bold_font_size", 12)
-		panel.add_child(rtl)
-
-		canvas.add_child(panel)
-		tooltip_panels.append(panel)
-
-		if px + panel_width > vp.x:
-			panel.position = Vector2(gp.x - panel_width - 14, py)
-		else:
-			panel.position = Vector2(px, py)
-		if panel.position.y + panel_height > vp.y:
-			panel.position.y = vp.y - panel_height - 6
+	var panels = CardInfoBox.create_tooltip_panels(card_data, global_position, size, get_viewport_rect().size)
+	for panel in panels:
+		get_tree().root.add_child(panel)
 		panel.z_index = 120
-		py += panel_height + 4
+	tooltip_panels = panels
 
 func _hide_buff_tooltip() -> void:
-	for panel in tooltip_panels:
-		if panel and is_instance_valid(panel):
-			panel.queue_free()
-	tooltip_panels.clear()
+	CardInfoBox.free_tooltip_panels(tooltip_panels)
 
 
 

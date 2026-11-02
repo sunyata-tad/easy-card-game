@@ -25,7 +25,7 @@ UIStyle="*res://scripts/ui_style.gd"
 TransitionManager="*res://scripts/transition_manager.gd"
 SettingsManager="*res://scripts/settings_manager.gd"
 MCPRuntimeProbe="*uid://bsg12huaf1u5i"
-TestDriver="*res://scripts/test/test_driver.gd"
+
 
 [display]
 

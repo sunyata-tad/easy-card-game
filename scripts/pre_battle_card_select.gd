@@ -12,6 +12,7 @@ var _enemy_list: VBoxContainer
 var _deck_grid: GridContainer
 var _deck_count_label: Label
 var _confirm_btn: Button
+var _tooltip_panels: Array = []               ## 悬浮时显示的独立关键词解释小框列表
 
 func _ready() -> void:
 	_build_ui()
@@ -251,7 +252,28 @@ func _create_deck_card_preview(card: CardData) -> Control:
 	desc_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(desc_label)
 
+	panel.set_meta("card_data", card)
+	panel.mouse_entered.connect(_on_deck_card_hover_entered.bind(panel))
+	panel.mouse_exited.connect(_on_deck_card_hover_exited)
 	return panel
+
+## 悬浮时显示卡牌关键词独立解释小框（每个关键词/buff 一个，与手牌/卡组配置一致）
+func _on_deck_card_hover_entered(panel: PanelContainer) -> void:
+	_hide_card_tooltip()
+	var card: Variant = panel.get_meta("card_data") if panel.has_meta("card_data") else null
+	if card == null or not (card is CardData):
+		return
+	var panels = CardInfoBox.create_tooltip_panels(card, panel.global_position, panel.size, get_viewport_rect().size)
+	for p in panels:
+		get_tree().root.add_child(p)
+		p.z_index = 120
+	_tooltip_panels = panels
+
+func _on_deck_card_hover_exited() -> void:
+	_hide_card_tooltip()
+
+func _hide_card_tooltip() -> void:
+	CardInfoBox.free_tooltip_panels(_tooltip_panels)
 
 ## 编辑卡组：进入卡组编辑界面（返回时回到本界面）
 func _on_edit_deck() -> void:

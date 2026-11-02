@@ -1973,34 +1973,22 @@ func show_clash_resolve_animation(card_a: CardData, card_b: CardData, is_player_
 	var prep_a := _prep_card_for_resolve(node_a, target_a, card_scale)
 	var prep_b := _prep_card_for_resolve(node_b, target_b, card_scale)
 
-	# 来源面板
-	var left_panel := _create_source_panel(sources_a.get("player", []))
-	var right_panel := _create_source_panel(sources_a.get("enemy", []))
-	var left_panel_b := _create_source_panel(sources_b.get("player", []))
-	var right_panel_b := _create_source_panel(sources_b.get("enemy", []))
-	for p in [left_panel, right_panel, left_panel_b, right_panel_b]:
-		if p:
-			root_node.add_child(p)
-			p.z_index = 501
-			p.modulate.a = 0.0
+	# 来源面板：每个来源一个独立小框
+	var left_panels := _create_source_panels(sources_a.get("player", []))
+	var right_panels := _create_source_panels(sources_a.get("enemy", []))
+	var left_panels_b := _create_source_panels(sources_b.get("player", []))
+	var right_panels_b := _create_source_panels(sources_b.get("enemy", []))
+	for p in left_panels + right_panels + left_panels_b + right_panels_b:
+		root_node.add_child(p)
+		p.z_index = 501
+		p.modulate.a = 0.0
 	await root_node.get_tree().process_frame
-	# 面板定位：卡A左右两侧、卡B左右两侧
-	if left_panel and is_instance_valid(left_panel):
-		var ls = left_panel.get_combined_minimum_size()
-		left_panel.global_position = Vector2(target_a.x - node_a.size.x * card_scale - 12 - ls.x, target_a.y + card_size_a.y / 2 - ls.y / 2)
-		left_panel.size = ls
-	if right_panel and is_instance_valid(right_panel):
-		var rs = right_panel.get_combined_minimum_size()
-		right_panel.global_position = Vector2(target_a.x + node_a.size.x * card_scale + 12, target_a.y + card_size_a.y / 2 - rs.y / 2)
-		right_panel.size = rs
-	if left_panel_b and is_instance_valid(left_panel_b):
-		var ls = left_panel_b.get_combined_minimum_size()
-		left_panel_b.global_position = Vector2(target_b.x - node_b.size.x * card_scale - 12 - ls.x, target_b.y + card_size_b.y / 2 - ls.y / 2)
-		left_panel_b.size = ls
-	if right_panel_b and is_instance_valid(right_panel_b):
-		var rs = right_panel_b.get_combined_minimum_size()
-		right_panel_b.global_position = Vector2(target_b.x + node_b.size.x * card_scale + 12, target_b.y + card_size_b.y / 2 - rs.y / 2)
-		right_panel_b.size = rs
+	# 面板定位：对拼时卡A所有面板合并到左侧、卡B所有面板合并到右侧
+	# 中间区域 gap 仅 24px，面板放中间必然重叠（可用空间 -109px），故全部移到两卡外侧
+	var all_panels_a := left_panels + right_panels
+	var all_panels_b := left_panels_b + right_panels_b
+	_layout_source_panels_vertical(all_panels_a, target_a.x, target_a.y + card_size_a.y / 2, true)
+	_layout_source_panels_vertical(all_panels_b, target_b.x + card_size_b.x, target_b.y + card_size_b.y / 2, false)
 
 	# 同时飞入 + 淡入
 	var tw = root_node.create_tween()
@@ -2011,7 +1999,7 @@ func show_clash_resolve_animation(card_a: CardData, card_b: CardData, is_player_
 	tw.tween_property(node_b, "global_position", target_b, 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(node_b, "scale", Vector2(card_scale, card_scale), 0.3).set_ease(Tween.EASE_OUT)
 	tw.tween_property(node_b, "modulate:a", 1.0, 0.2)
-	for p in [left_panel, right_panel, left_panel_b, right_panel_b]:
+	for p in left_panels + right_panels + left_panels_b + right_panels_b:
 		if p and is_instance_valid(p):
 			tw.tween_property(p, "modulate:a", 1.0, 0.2)
 	tw.set_parallel(false)
@@ -2019,7 +2007,7 @@ func show_clash_resolve_animation(card_a: CardData, card_b: CardData, is_player_
 	# 同时淡出
 	tw.tween_property(node_a, "modulate:a", 0.0, 0.15)
 	tw.parallel().tween_property(node_b, "modulate:a", 0.0, 0.15)
-	for p in [left_panel, right_panel, left_panel_b, right_panel_b]:
+	for p in left_panels + right_panels + left_panels_b + right_panels_b:
 		if p and is_instance_valid(p):
 			tw.parallel().tween_property(p, "modulate:a", 0.0, 0.15)
 	await tw.finished
@@ -2032,7 +2020,7 @@ func show_clash_resolve_animation(card_a: CardData, card_b: CardData, is_player_
 			else:
 				n.visible = false
 				n.modulate.a = 1.0
-	for p in [left_panel, right_panel, left_panel_b, right_panel_b]:
+	for p in left_panels + right_panels + left_panels_b + right_panels_b:
 		if p and is_instance_valid(p):
 			p.queue_free()
 
@@ -2079,28 +2067,18 @@ func show_resolve_animation(card: CardData, is_player: bool, sources: Dictionary
 	card_node.scale = start_scale
 	card_node.modulate.a = 0.0
 
-	# 创建来源面板：左=玩家，右=敌人
+	# 创建来源面板：左=玩家，右=敌人，每个来源一个独立小框
 	var player_srcs: Array = sources.get("player", [])
 	var enemy_srcs: Array = sources.get("enemy", [])
-	var left_panel := _create_source_panel(player_srcs)
-	var right_panel := _create_source_panel(enemy_srcs)
-	if left_panel:
-		root_node.add_child(left_panel)
-		left_panel.z_index = 501
-		left_panel.modulate.a = 0.0
-	if right_panel:
-		root_node.add_child(right_panel)
-		right_panel.z_index = 501
-		right_panel.modulate.a = 0.0
+	var left_panels := _create_source_panels(player_srcs)
+	var right_panels := _create_source_panels(enemy_srcs)
+	for p in left_panels + right_panels:
+		root_node.add_child(p)
+		p.z_index = 501
+		p.modulate.a = 0.0
 	await root_node.get_tree().process_frame
-	if left_panel and is_instance_valid(left_panel):
-		var ls = left_panel.get_combined_minimum_size()
-		left_panel.global_position = Vector2(desired_pos.x - ls.x - 12, desired_pos.y + card_size.y / 2 - ls.y / 2)
-		left_panel.size = ls
-	if right_panel and is_instance_valid(right_panel):
-		var rs = right_panel.get_combined_minimum_size()
-		right_panel.global_position = Vector2(desired_pos.x + card_size.x + 12, desired_pos.y + card_size.y / 2 - rs.y / 2)
-		right_panel.size = rs
+	_layout_source_panels_vertical(left_panels, desired_pos.x, desired_pos.y + card_size.y / 2, true)
+	_layout_source_panels_vertical(right_panels, desired_pos.x + card_size.x, desired_pos.y + card_size.y / 2, false)
 
 	# 飞入 + 淡入
 	var tw = root_node.create_tween()
@@ -2108,54 +2086,82 @@ func show_resolve_animation(card: CardData, is_player: bool, sources: Dictionary
 	tw.tween_property(card_node, "global_position", target_gp, 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(card_node, "scale", Vector2(card_scale, card_scale), 0.3).set_ease(Tween.EASE_OUT)
 	tw.tween_property(card_node, "modulate:a", 1.0, 0.2)
-	if left_panel and is_instance_valid(left_panel):
-		tw.tween_property(left_panel, "modulate:a", 1.0, 0.2)
-	if right_panel and is_instance_valid(right_panel):
-		tw.tween_property(right_panel, "modulate:a", 1.0, 0.2)
+	for p in left_panels + right_panels:
+		if p and is_instance_valid(p):
+			tw.tween_property(p, "modulate:a", 1.0, 0.2)
 	tw.set_parallel(false)
 	tw.tween_interval(0.8)
 	tw.tween_property(card_node, "modulate:a", 0.0, 0.15)
-	if left_panel and is_instance_valid(left_panel):
-		tw.parallel().tween_property(left_panel, "modulate:a", 0.0, 0.15)
-	if right_panel and is_instance_valid(right_panel):
-		tw.parallel().tween_property(right_panel, "modulate:a", 0.0, 0.15)
+	for p in left_panels + right_panels:
+		if p and is_instance_valid(p):
+			tw.parallel().tween_property(p, "modulate:a", 0.0, 0.15)
 	await tw.finished
 	if is_temp and is_instance_valid(card_node):
 		card_node.queue_free()
 	elif is_instance_valid(card_node):
 		card_node.visible = false
-	if left_panel and is_instance_valid(left_panel):
-		left_panel.queue_free()
-	if right_panel and is_instance_valid(right_panel):
-		right_panel.queue_free()
+	for p in left_panels + right_panels:
+		if p and is_instance_valid(p):
+			p.queue_free()
 
-func _create_source_panel(src_texts: Array) -> PanelContainer:
-	if src_texts.is_empty():
-		return null
-	var panel = PanelContainer.new()
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.09, 0.13, 0.95)
-	style.border_width_left = 2
-	style.border_width_top = 2
-	style.border_width_right = 2
-	style.border_width_bottom = 2
-	style.border_color = Color(0.7, 0.6, 0.3, 0.9)
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 8
-	style.content_margin_top = 6
-	style.content_margin_right = 8
-	style.content_margin_bottom = 6
-	panel.add_theme_stylebox_override("panel", style)
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
-	panel.add_child(vbox)
+## 每个来源标注创建一个独立小框（返回数组，调用方负责 add_child 和定位）
+func _create_source_panels(src_texts: Array) -> Array:
+	var panels: Array = []
 	for text in src_texts:
+		var panel = PanelContainer.new()
+		var style = StyleBoxFlat.new()
+		style.bg_color = Color(0.08, 0.09, 0.13, 0.95)
+		style.border_width_left = 2
+		style.border_width_top = 2
+		style.border_width_right = 2
+		style.border_width_bottom = 2
+		style.border_color = Color(0.7, 0.6, 0.3, 0.9)
+		style.set_corner_radius_all(6)
+		style.content_margin_left = 8
+		style.content_margin_top = 6
+		style.content_margin_right = 8
+		style.content_margin_bottom = 6
+		panel.add_theme_stylebox_override("panel", style)
 		var lbl = Label.new()
 		lbl.text = text
 		lbl.add_theme_font_size_override("font_size", 13)
 		lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.5))
-		vbox.add_child(lbl)
-	return panel
+		panel.add_child(lbl)
+		panels.append(panel)
+	return panels
+
+## 将一组来源小框垂直堆叠定位在卡牌一侧
+## card_edge_x: 卡牌左边缘（is_left=true）或右边缘（is_left=false）
+## center_y: 卡牌垂直中心；is_left: true=面板在卡牌左侧右对齐，false=面板在卡牌右侧左对齐
+## 返回面板组总高度
+func _layout_source_panels_vertical(panels: Array, card_edge_x: float, center_y: float, is_left: bool) -> float:
+	if panels.is_empty():
+		return 0.0
+	var gap := 4.0
+	var margin := 12.0
+	var total_h := 0.0
+	var sizes: Array = []
+	for p in panels:
+		if p == null or not is_instance_valid(p):
+			sizes.append(Vector2.ZERO)
+			continue
+		var s = p.get_combined_minimum_size()
+		sizes.append(s)
+		total_h += s.y
+	total_h += gap * maxi(0, panels.size() - 1)
+	var y := center_y - total_h * 0.5
+	for i in panels.size():
+		var p = panels[i]
+		if p == null or not is_instance_valid(p):
+			continue
+		var s: Vector2 = sizes[i]
+		if is_left:
+			p.global_position = Vector2(card_edge_x - margin - s.x, y)
+		else:
+			p.global_position = Vector2(card_edge_x + margin, y)
+		p.size = s
+		y += s.y + gap
+	return total_h
 
 
 ## 显示敌人出牌意图（同时出牌模式下）

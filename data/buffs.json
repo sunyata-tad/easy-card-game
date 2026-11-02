@@ -6,7 +6,13 @@
 			"color": "#FF8033",
 			"description": "攻击伤害 +{stacks}",
 			"buff_type": "buff",
-			"modifier_formula": null
+			"modifier_formula": null,
+			"source_annotation": {
+				"text": "伤害+{stacks}",
+				"is_source": true,
+				"requires_damage": true,
+				"requires_nonzero_stacks": true
+			}
 		},
 
 		"ignore_block": {
@@ -15,7 +21,12 @@
 			"color": "#FF6633",
 			"description": "本回合攻击无视敌方护甲",
 			"buff_type": "buff",
-			"modifier_formula": null
+			"modifier_formula": null,
+			"source_annotation": {
+				"text": "无视格挡",
+				"is_source": true,
+				"requires_damage": true
+			}
 		},
 
 		"no_discard": {
@@ -32,7 +43,12 @@
 			"color": "#B3B34D",
 			"description": "造成的伤害 ×0.75",
 			"buff_type": "debuff",
-			"modifier_formula": "damage_mult_025"
+			"modifier_formula": "damage_mult_025",
+			"source_annotation": {
+				"text": "伤害×0.75",
+				"is_source": true,
+				"requires_damage": true
+			}
 		},
 		"vulnerable": {
 			"name": "易伤",
@@ -40,7 +56,12 @@
 			"color": "#E666E6",
 			"description": "受到的伤害 ×1.5",
 			"buff_type": "debuff",
-			"modifier_formula": "damage_taken_mult_05"
+			"modifier_formula": "damage_taken_mult_05",
+			"source_annotation": {
+				"text": "受到伤害×1.5",
+				"is_target": true,
+				"requires_damage": true
+			}
 		},
 		"poison": {
 			"name": "中毒",
@@ -72,7 +93,12 @@
 			"color": "#9933CC",
 			"description": "受到攻击时永久扣除对应伤害的最大生命值",
 			"buff_type": "debuff",
-			"modifier_formula": null
+			"modifier_formula": null,
+			"source_annotation": {
+				"text": "扣除最大生命",
+				"is_target": true,
+				"requires_damage": true
+			}
 		},
 		"thin_burial": {
 			"name": "薄葬",
@@ -80,7 +106,12 @@
 			"color": "#FFCC33",
 			"description": "攻击不会杀死敌人，改为保留1点血量",
 			"buff_type": "buff",
-			"modifier_formula": null
+			"modifier_formula": null,
+			"source_annotation": {
+				"text": "薄葬",
+				"is_source": true,
+				"requires_damage": true
+			}
 		}
 	}
 }

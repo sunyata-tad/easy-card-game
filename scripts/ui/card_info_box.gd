@@ -202,3 +202,61 @@ static func build_info_box(card: CardData, max_width: float = 200.0) -> PanelCon
 		box.queue_free()
 		return null
 	return box
+## 为卡牌创建独立关键词解释小框数组（每个关键词/buff 一个 PanelContainer）
+## 已设置好 position 和 custom_minimum_size，未 add_child——调用方负责 add_child 到 canvas、设置 z_index、释放
+## anchor_global_pos: 卡牌全局位置；anchor_size: 卡牌尺寸；viewport_size: 视口尺寸
+static func create_tooltip_panels(card: CardData, anchor_global_pos: Vector2, anchor_size: Vector2, viewport_size: Vector2, panel_width: int = 170) -> Array:
+	var infos = get_keyword_infos(card)
+	if infos.is_empty():
+		return []
+	var panels: Array = []
+	var px := anchor_global_pos.x + anchor_size.x * 1.4 + 8
+	var py := anchor_global_pos.y + anchor_size.y * 0.2
+	for info in infos:
+		var full_text := "%s：%s" % [info.name, info.desc]
+		var chars_per_line := int((panel_width - 16) / 12.0)
+		var line_count := maxi(1, ceili(float(full_text.length()) / chars_per_line))
+		var panel_height := line_count * 16 + 16
+
+		var panel := PanelContainer.new()
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.06, 0.06, 0.1, 0.96)
+		style.set_corner_radius_all(6)
+		style.set_content_margin_all(8)
+		style.border_color = Color(0.5, 0.5, 0.6, 1.0)
+		style.border_width_top = 1
+		style.border_width_bottom = 1
+		style.border_width_left = 1
+		style.border_width_right = 1
+		style.shadow_color = Color(0, 0, 0, 0.4)
+		style.shadow_size = 4
+		style.shadow_offset = Vector2(0, 2)
+		panel.add_theme_stylebox_override("panel", style)
+		panel.custom_minimum_size = Vector2(panel_width, panel_height)
+
+		var rtl := RichTextLabel.new()
+		rtl.bbcode_enabled = true
+		rtl.fit_content = true
+		rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rtl.text = "[b]%s[/b]：%s" % [info.name, info.desc]
+		rtl.add_theme_color_override("default_color", Color(0.85, 0.88, 0.92))
+		rtl.add_theme_font_size_override("normal_font_size", 12)
+		rtl.add_theme_font_size_override("bold_font_size", 12)
+		panel.add_child(rtl)
+
+		if px + panel_width > viewport_size.x:
+			panel.position = Vector2(anchor_global_pos.x - panel_width - 14, py)
+		else:
+			panel.position = Vector2(px, py)
+		if panel.position.y + panel_height > viewport_size.y:
+			panel.position.y = viewport_size.y - panel_height - 6
+		panels.append(panel)
+		py += panel_height + 4
+	return panels
+
+## 释放 create_tooltip_panels 创建的小框数组
+static func free_tooltip_panels(panels: Array) -> void:
+	for panel in panels:
+		if panel and is_instance_valid(panel):
+			panel.queue_free()
+	panels.clear()

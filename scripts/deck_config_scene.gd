@@ -26,6 +26,7 @@ var _detail_panel: Panel = null
 var _detail_big_card: Panel = null
 var _detail_tags: Label = null
 var _detail_info_box: PanelContainer = null
+var _tooltip_panels: Array = []               ## 悬浮时显示的独立关键词解释小框列表
 
 const TYPE_CN := {
 	"attack": "攻击",
@@ -588,6 +589,7 @@ func _create_small_card_widget(card: CardData, count: int, is_library: bool = fa
 		w = 108.0
 		h = 140.0
 	var panel = _create_card_visual(card, w, h, count, is_locked, false)
+	panel.set_meta("card_data", card)
 	panel.gui_input.connect(_on_card_widget_input.bind(card.id, is_library, is_locked))
 	if not is_locked:
 		panel.mouse_entered.connect(_on_card_hover_entered.bind(panel))
@@ -605,8 +607,10 @@ func _on_card_hover_entered(panel: Panel):
 	tw.tween_property(panel, "offset_transform_scale", Vector2(1.08, 1.08), 0.1) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	panel.set_meta("hover_tween", tw)
+	_show_card_tooltip(panel)
 
 func _on_card_hover_exited(panel: Panel):
+	_hide_card_tooltip()
 	panel.z_index = 0
 	if panel.has_meta("hover_tween"):
 		var old: Variant = panel.get_meta("hover_tween")
@@ -616,6 +620,21 @@ func _on_card_hover_exited(panel: Panel):
 	tw.tween_property(panel, "offset_transform_scale", Vector2.ONE, 0.1) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	panel.set_meta("hover_tween", tw)
+
+## 悬浮时显示卡牌关键词独立解释小框（每个关键词/buff 一个，与手牌/骰子一致）
+func _show_card_tooltip(panel: Panel) -> void:
+	_hide_card_tooltip()
+	var card: Variant = panel.get_meta("card_data") if panel.has_meta("card_data") else null
+	if card == null or not (card is CardData):
+		return
+	var panels = CardInfoBox.create_tooltip_panels(card, panel.global_position, panel.size, get_viewport_rect().size)
+	for p in panels:
+		get_tree().root.add_child(p)
+		p.z_index = 120
+	_tooltip_panels = panels
+
+func _hide_card_tooltip() -> void:
+	CardInfoBox.free_tooltip_panels(_tooltip_panels)
 
 func _on_card_widget_input(event: InputEvent, card_id: String, is_library: bool, is_locked: bool = false):
 	if event is InputEventMouseButton and event.pressed:
