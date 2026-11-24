@@ -1,0 +1,7 @@
+{
+	"seed": 20261124,
+	"turns": [
+		"1:player_hp=36 player_energy=5 goblin_hp=2 plays=斩击,斩击 enemy_plays=重斩",
+		"2:player_hp=36 player_energy=5 goblin_hp=0 plays=斩击,斩击 enemy_plays="
+	]
+}
