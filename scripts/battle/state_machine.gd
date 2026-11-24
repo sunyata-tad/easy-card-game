@@ -18,9 +18,6 @@ enum BattleState {
 	TURN_END,      ## 回合结束
 	VICTORY,       ## 战斗胜利
 	DEFEAT,        ## 战斗失败
-	## 旧状态（向后兼容）
-	PLAYER_TURN,   ## 玩家回合（旧模式）
-	ENEMY_TURN,    ## 敌人回合（旧模式）
 }
 
 var current_state: BattleState = BattleState.INIT     ## 当前状态
@@ -37,15 +34,12 @@ func _init():
 func _setup_valid_transitions() -> void:
 	_valid_transitions = {
 		BattleState.INIT: [BattleState.DRAW_PHASE],
-		BattleState.DRAW_PHASE: [BattleState.TURN_PREPARE, BattleState.PLAYER_TURN, BattleState.VICTORY, BattleState.DEFEAT],
+		BattleState.DRAW_PHASE: [BattleState.TURN_PREPARE, BattleState.VICTORY, BattleState.DEFEAT],
 		BattleState.TURN_PREPARE: [BattleState.ENEMY_SELECT, BattleState.VICTORY, BattleState.DEFEAT],
 		BattleState.ENEMY_SELECT: [BattleState.PLAYER_SELECT, BattleState.VICTORY, BattleState.DEFEAT],
 		BattleState.PLAYER_SELECT: [BattleState.RESOLVING, BattleState.VICTORY, BattleState.DEFEAT],
-		BattleState.RESOLVING: [BattleState.TURN_END, BattleState.PLAYER_TURN, BattleState.ENEMY_TURN, BattleState.VICTORY, BattleState.DEFEAT],
+		BattleState.RESOLVING: [BattleState.TURN_END, BattleState.VICTORY, BattleState.DEFEAT],
 		BattleState.TURN_END: [BattleState.DRAW_PHASE, BattleState.VICTORY, BattleState.DEFEAT],
-		## 旧模式兼容
-		BattleState.PLAYER_TURN: [BattleState.RESOLVING, BattleState.ENEMY_TURN, BattleState.VICTORY, BattleState.DEFEAT],
-		BattleState.ENEMY_TURN: [BattleState.TURN_END, BattleState.VICTORY, BattleState.DEFEAT],
 		BattleState.VICTORY: [],
 		BattleState.DEFEAT: []
 	}
@@ -79,12 +73,10 @@ func get_state_name(state: BattleState) -> String:
 		BattleState.TURN_END: return "TURN_END"
 		BattleState.VICTORY: return "VICTORY"
 		BattleState.DEFEAT: return "DEFEAT"
-		BattleState.PLAYER_TURN: return "PLAYER_TURN"
-		BattleState.ENEMY_TURN: return "ENEMY_TURN"
 		_: return "UNKNOWN"
 
 func is_player_turn() -> bool:
-	return current_state == BattleState.PLAYER_TURN or current_state == BattleState.PLAYER_SELECT
+	return current_state == BattleState.PLAYER_SELECT
 
 
 func is_player_select() -> bool:

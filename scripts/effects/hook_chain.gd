@@ -66,11 +66,6 @@ func has_hooks(hook_name: String) -> bool:
 func clear() -> void:
 	_hooks.clear()
 
-## 清空指定名称的所有钩子
-## [未调用] 清除指定钩子。若已实现调用方，请删除此标记注释。
-func clear_hook(hook_name: String) -> void:
-	_hooks.erase(hook_name)
-
 ## 校验钩子名是否已文档化（定义在 HookRegistry），未文档化时告警提示
 ## 这保证了"调用钩子"的钩子名都有据可查，拼写错误会在运行时立即暴露
 func _validate_hook_name(hook_name: String, action: String) -> void:

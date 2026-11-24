@@ -160,19 +160,8 @@ func get_buff_by_id(buff_id: String) -> BuffData:
 	for buff in buffs: if buff.id == buff_id: return buff
 	return null
 
-## 获取所有 buff 的副本（防止外部直接修改内部数组）
-## [未调用] 获取所有buff。若已实现调用方，请删除此标记注释。
-func get_all_buffs() -> Array: return buffs.duplicate()
-
 ## 检查是否拥有指定 buff
 func has_buff(buff_id: String) -> bool: return get_buff_by_id(buff_id) != null
-
-## 计算所有 buff 对指定属性的固定值加成之和
-## 例如 stat_name="block" 时读取 modifiers["block_add"]
-func get_flat_add(stat_name: String) -> float:
-	var total: float = 0.0
-	for buff in buffs: if buff.modifiers.has(stat_name + "_add"): total += buff.modifiers[stat_name + "_add"]
-	return total
 
 ## 计算所有 buff 对指定属性的倍率加成之积
 ## 例如 stat_name="damage" 时读取 modifiers["damage_mult"]
@@ -201,22 +190,6 @@ func decrease_durations() -> void:
 		if buff.is_expired(): expired.append(buff)
 	for buff in expired: _unregister_buff_hook(buff.id); buffs.erase(buff); buff_expired.emit(buff)
 	if expired.size() > 0: buffs_changed.emit()
-
-## 在特定事件触发时衰减 buff 层数（如 "on_card_played"）
-## [未调用] 按事件衰减。若已实现调用方，请删除此标记注释。
-func decay_on_event(event: String) -> void:
-	var expired: Array = []
-	for buff in buffs:
-		if buff.stack_decay.has(event): buff.remove_stacks(buff.stack_decay[event])
-		if buff.is_expired(): expired.append(buff)
-	for buff in expired: _unregister_buff_hook(buff.id); buffs.erase(buff); buff_expired.emit(buff)
-	if expired.size() > 0: buffs_changed.emit()
-
-## 清除所有 buff
-## [未调用] 清除所有buff。若已实现调用方，请删除此标记注释。
-func clear_all_buffs() -> void:
-	for buff in buffs: _unregister_buff_hook(buff.id)
-	buffs.clear(); buffs_changed.emit()
 
 ## 移除标记为"回合结束时移除"的 buff（trigger_timing == "on_turn_end_remove"）
 func remove_at_turn_end() -> void:
