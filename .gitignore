@@ -16,12 +16,11 @@
 !icon.svg.import
 !export_presets.cfg
 
-# 项目文档
+# 项目文档（公开仓库：只放与游戏本身有关的）
 !README.md
 !GAME_DESIGN.md
 !PROJECT_STATE.md
 !EFFECT_HOOKS.md
-!开发计划.txt
 
 # 源码与资源目录（目录内部全部记录，新增文件自动纳入版本控制）
 !scenes/
@@ -30,12 +29,19 @@
 !data/
 !assets/
 !art_assets/
-!test_scene/
 
 # --- 全局忽略：任何位置都不记录 ---
 
-# AI 测试流程专用代码（不进项目 git 树）
-scripts/test/
+# 开发流程 / agent 工具产物（公开仓库不收录：这些是"怎么开发"，不是"游戏内容"）
+.dsh/
+AGENTS.md
+开发计划.md
+test_scene/
+.codeartsdoer/
+.gdmcp/
+.codegraph/
+.arts/
+.vscode/
 
 # Godot 编辑器缓存
 .godot/
