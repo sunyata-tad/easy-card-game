@@ -27,6 +27,7 @@ signal block_changed(amount: int)                ## 格挡值变化
 signal energy_changed(current: int, maximum: int) ## 能量变化
 signal enemy_died()                              ## 敌人死亡
 signal enemy_damaged(amount: int)                ## 敌人受到伤害（发出实际伤害值）
+signal blocked(amount: int)                      ## 格挡抵消了伤害（发出被抵消的量，供格挡特效/反应注入）
 
 
 ## 构造函数：从 EnemyData 创建敌人，初始化血量、能量、槽位、速度等
@@ -67,13 +68,21 @@ func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: 
 	# 格挡抵消伤害（除非被标记为无视格挡）
 	if not ignore_target_block and block > 0:
 		if block >= actual_damage:
+			var blocked_amt = actual_damage
 			block -= actual_damage
 			block_changed.emit(block)
+			blocked.emit(blocked_amt)
+			# 格挡抵消：触发 HOOK_ON_BLOCKED 钩子（供未来格挡反应效果注入）
+			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
 			return 0
 		else:
+			var blocked_amt = block
 			actual_damage -= block
 			block = 0
 			block_changed.emit(block)
+			blocked.emit(blocked_amt)
+			# 部分破盾：盾抵消了 blocked_amt，同样触发格挡钩子
+			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
 	
 	# 扣除血量，不低于 0
 	current_hp = maxi(current_hp - actual_damage, 0)

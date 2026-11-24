@@ -9,6 +9,80 @@ const COLOR_PANEL_BORDER := Color(0.32, 0.32, 0.52, 0.7)
 const COLOR_GOLD_BRIGHT := Color(1.0, 0.85, 0.5)
 const COLOR_TEXT := Color(0.9, 0.88, 0.85)
 
+# ====================== 稀有度分级（统一来源） ======================
+## 稀有度边框/角标/宝石颜色。所有 UI（卡牌、牌组配置、战前选择、遗物）统一引用此字典，
+## 避免此前 3 处定义互不一致的问题。
+const RARITY_COLORS := {
+	"basic": Color(0.6, 0.6, 0.6),
+	"common": Color(0.8, 0.8, 0.8),
+	"uncommon": Color(0.3, 0.8, 0.5),
+	"rare": Color(0.35, 0.6, 1.0),
+	"epic": Color(0.7, 0.4, 0.95),
+}
+
+## 稀有度中文名（角标/筛选显示）
+const RARITY_CN := {
+	"basic": "基础",
+	"common": "普通",
+	"uncommon": "罕见",
+	"rare": "稀有",
+	"epic": "史诗",
+}
+
+## 稀有度排序权重（用于牌组排序/筛选）
+const RARITY_ORDER := {
+	"basic": 0,
+	"common": 1,
+	"uncommon": 2,
+	"rare": 3,
+	"epic": 4,
+}
+
+## 卡牌类型中文名
+const CARD_TYPE_CN := {
+	"attack": "攻击",
+	"skill": "技能",
+	"power": "能力",
+}
+
+# ====================== 通用语义文本色板 ======================
+## 语义化文本颜色，用于数值浮动、buff 描述、UI 提示等场景。
+## 引用方式：UIStyle.text_color("positive") 等。
+const TEXT_COLORS := {
+	"default": Color(0.9, 0.88, 0.85),    ## 默认正文
+	"positive": Color(0.3, 0.85, 0.45),   ## 增益/治疗/护甲 — 绿
+	"negative": Color(1.0, 0.35, 0.35),   ## 减益/伤害/扣血 — 红
+	"info": Color(0.4, 0.7, 1.0),         ## 提示/能量 — 蓝
+	"warn": Color(1.0, 0.75, 0.3),        ## 警告/注意 — 橙
+	"gold": Color(1.0, 0.85, 0.5),        ## 强调/金币 — 金
+	"muted": Color(0.62, 0.62, 0.7),      ## 次要/禁用 — 灰
+}
+
+
+## 取稀有度颜色，未知 rarity 回退到 basic 灰。
+static func rarity_color(rarity: String) -> Color:
+	return RARITY_COLORS.get(rarity, RARITY_COLORS["basic"])
+
+
+## 取稀有度中文名，未知 rarity 原样返回。
+static func rarity_cn(rarity: String) -> String:
+	return RARITY_CN.get(rarity, rarity)
+
+
+## 取适合做标题（卡牌/遗物名称）的颜色：
+## uncommon 及以上用稀有度色突出，basic/common 用默认亮文本色保证可读。
+static func rarity_name_color(rarity: String) -> Color:
+	match rarity:
+		"uncommon", "rare", "epic":
+			return RARITY_COLORS[rarity]
+		_:
+			return COLOR_TEXT
+
+
+## 取语义文本颜色，未知 key 回退到 default。
+static func text_color(key: String) -> Color:
+	return TEXT_COLORS.get(key, COLOR_TEXT)
+
 # ====================== 星云背景资源 ======================
 const NEBULA_BLUE: Array[String] = [
 	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_01-1024x1024.png",

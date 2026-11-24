@@ -1181,30 +1181,17 @@ func _get_battle_controller():
 
 
 ## 弹出飘字：kind = "damage"(红) / "heal"(绿) / "block"(蓝)
+## 飘字挂到 root_node（稳定层），避免目标节点被销毁时飘字一同消失（修复击杀飘字 bug）
 func show_damage_number(target, amount: int, kind: String = "damage") -> void:
 	if amount <= 0:
 		return
-
 	# 受击屏幕震动（仅伤害类型，按 amount 分档强度）
 	if kind == "damage" and screen_shake:
 		var params := ImpactConfig.get_params(amount)
 		screen_shake.shake(params.shake_amp, params.shake_dur)
-
-	var target_node = null
-	if target is EnemyUnit and current_enemy_nodes.has(target):
-		target_node = current_enemy_nodes[target]
-		if target_node.has_method("show_damage_number"):
-			target_node.show_damage_number(amount, kind)
-			return
-	elif target is PlayerManager and _player_slot and is_instance_valid(_player_slot):
-		target_node = _player_slot
-		if target_node.has_method("show_damage_number"):
-			target_node.show_damage_number(amount, kind)
-			return
-	
+	var target_node := _resolve_floating_target(target)
 	if target_node == null:
 		return
-	
 	var text: String
 	var color: Color
 	match kind:
@@ -1217,20 +1204,67 @@ func show_damage_number(target, amount: int, kind: String = "damage") -> void:
 		_:
 			text = "-%d" % amount
 			color = Color.RED
-	
-	var damage_label = Label.new()
-	damage_label.text = text
-	damage_label.add_theme_color_override("font_color", color)
-	damage_label.add_theme_font_size_override("font_size", 24)
-	
-	target_node.add_child(damage_label)
-	damage_label.position = Vector2(50, 0)
+	var center := target_node.get_global_rect().get_center()
+	_spawn_floating_label(text, color, center, 24, amount if kind == "damage" else 0)
 
-	ImpactConfig.apply_text_effect(damage_label, amount, root_node)
+## 解析飘字/特效要挂靠的目标 ActorSlot 节点
+func _resolve_floating_target(target) -> Control:
+	if target is EnemyUnit and current_enemy_nodes.has(target):
+		return current_enemy_nodes[target]
+	elif target is PlayerManager and _player_slot and is_instance_valid(_player_slot):
+		return _player_slot
+	return null
+
+## 在 root_node 上生成一个浮动文字，位置对齐 global_center，上飘+淡出后释放
+func _spawn_floating_label(text: String, color: Color, global_center: Vector2, font_size: int, impact_amount: int) -> void:
+	var label = Label.new()
+	label.text = text
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.z_index = 50
+	root_node.add_child(label)
+	var sz := label.get_combined_minimum_size()
+	label.global_position = global_center - sz * 0.5
+	if impact_amount > 0:
+		ImpactConfig.apply_text_effect(label, impact_amount, root_node)
+	var start_y: float = label.position.y
 	var tween = root_node.create_tween()
-	tween.tween_property(damage_label, "position:y", -20, 1.8)
-	tween.parallel().tween_property(damage_label, "modulate:a", 0.0, 0.3).set_delay(1.5)
-	tween.tween_callback(damage_label.queue_free)
+	tween.tween_property(label, "position:y", start_y - 24, 1.8)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(1.5)
+	tween.tween_callback(label.queue_free)
+
+## 格挡特效：以受击点为中心扩散一圈蓝色像素环 + 轻微震屏
+func show_block_effect(target, amount: int) -> void:
+	if amount <= 0:
+		return
+	var target_node := _resolve_floating_target(target)
+	if target_node == null:
+		return
+	if screen_shake:
+		screen_shake.shake(3.0, 0.12)
+	var center := target_node.get_global_rect().get_center()
+	var ring := BlockRing.new()
+	root_node.add_child(ring)
+	ring.global_position = center
+	var tween = root_node.create_tween()
+	tween.tween_property(ring, "radius", 20.0, 0.28).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(ring, "alpha", 0.0, 0.32).set_delay(0.04)
+	tween.tween_callback(ring.queue_free)
+
+## 蓝色冲击波环（格挡特效载体）：_draw 画圆环，radius/alpha 由 Tween 驱动
+class BlockRing extends Node2D:
+	var radius: float = 6.0:
+		set(v):
+			radius = v
+			queue_redraw()
+	var alpha: float = 1.0:
+		set(v):
+			alpha = v
+			queue_redraw()
+	const RING_COLOR := Color(0.45, 0.75, 1.0)
+	func _draw():
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 28, Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, alpha), 2.5, true)
 
 ## 玩家受击闪红：按伤害分档决定闪红强度，叠加在 _player_slot 上
 func flash_player_area(amount: int) -> void:

@@ -173,16 +173,17 @@ func _resolve_damage_if_debuff(effect: Dictionary, source, target) -> Dictionary
 		total = base + bonus
 	return _resolve_damage(total, source, target)
 
-## 结算格挡效果（目标获得格挡值，受 block_mult 倍率影响）
-func _resolve_block(base_block: int, source, target) -> Dictionary:
+## 结算格挡效果（出牌者获得格挡值，受 block_mult 倍率影响）
+## 护甲是防御属性，始终加给 source（出牌者自己），而非 target
+func _resolve_block(base_block: int, source, _target) -> Dictionary:
 	var block_mult: float = 1.0
-	if target is PlayerManager: block_mult = target.buff_manager.get_mult("block")
-	elif target is EnemyUnit: block_mult = target.buff_manager.get_mult("block")
+	if source is PlayerManager: block_mult = source.buff_manager.get_mult("block")
+	elif source is EnemyUnit: block_mult = source.buff_manager.get_mult("block")
 	var final_block = int(base_block * block_mult)
 	if final_block <= 0: return {"success": false, "value": 0}
-	if target is PlayerManager: target.gain_block(final_block); block_gained.emit(target, final_block)
-	elif target is EnemyUnit: target.gain_block(final_block); block_gained.emit(target, final_block)
-	return {"success": true, "value": final_block, "target": target}
+	if source is PlayerManager: source.gain_block(final_block); block_gained.emit(source, final_block)
+	elif source is EnemyUnit: source.gain_block(final_block); block_gained.emit(source, final_block)
+	return {"success": true, "value": final_block, "target": source}
 
 ## 结算治疗效果（倍率修正与钩子在 target.heal() 内部完成）
 func _resolve_heal(base_heal: int, source, target) -> Dictionary:

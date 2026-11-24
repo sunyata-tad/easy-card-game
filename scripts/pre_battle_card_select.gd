@@ -210,7 +210,7 @@ func _refresh_my_deck() -> void:
 func _create_deck_card_preview(card: CardData) -> Control:
 	var panel = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(90, 110)
-	var rarity_color = {"basic": Color(0.6, 0.6, 0.6), "common": Color(0.3, 0.8, 0.3), "uncommon": Color(0.3, 0.5, 0.9), "rare": Color(0.8, 0.5, 0.9), "epic": Color(1.0, 0.7, 0.2)}.get(card.rarity, Color(0.5, 0.5, 0.5))
+	var rarity_color = UIStyle.rarity_color(card.rarity)
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.1, 0.15, 0.95)
 	style.border_width_left = 2
@@ -238,7 +238,7 @@ func _create_deck_card_preview(card: CardData) -> Control:
 	var name_label = Label.new()
 	name_label.text = card.name
 	name_label.add_theme_font_size_override("font_size", 12)
-	name_label.add_theme_color_override("font_color", Color(1.0, 0.95, 0.8))
+	name_label.add_theme_color_override("font_color", UIStyle.rarity_name_color(card.rarity))
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	top.add_child(name_label)

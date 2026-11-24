@@ -170,5 +170,6 @@ func get_random_enemy_for_battle() -> EnemyData:
 	var all_enemies = enemy_database.get_all_enemy_ids()
 	if all_enemies.is_empty():
 		return null
-	var enemy_id = all_enemies.pick_random()
+	# 走玩法随机流（BattleRules.rng），固定 seed 可复现
+	var enemy_id = all_enemies[BattleRules.rng.randi_range(0, all_enemies.size() - 1)]
 	return enemy_database.get_enemy(enemy_id)

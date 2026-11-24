@@ -28,25 +28,7 @@ var _detail_tags: Label = null
 var _detail_info_box: PanelContainer = null
 var _tooltip_panels: Array = []               ## 悬浮时显示的独立关键词解释小框列表
 
-const TYPE_CN := {
-	"attack": "攻击",
-	"skill": "技能",
-	"power": "能力",
-}
-const RARITY_CN := {
-	"basic": "基础",
-	"common": "普通",
-	"uncommon": "罕见",
-	"rare": "稀有",
-	"epic": "唯一",
-}
-const RARITY_ORDER := {
-	"basic": 0,
-	"common": 1,
-	"uncommon": 2,
-	"rare": 3,
-	"epic": 4,
-}
+
 const TAG_CN := {
 	"Attack": "攻击",
 	"Basic": "基础",
@@ -66,14 +48,6 @@ const TAG_CN := {
 	"Derived": "衍生",
 }
 
-const RARITY_COLORS = {
-	"basic": Color(0.6, 0.6, 0.6),
-	"common": Color(0.8, 0.8, 0.8),
-	"uncommon": Color(0.3, 0.7, 1.0),
-	"rare": Color(1.0, 0.7, 0.2),
-	"epic": Color(0.8, 0.3, 1.0),
-
-}
 
 func _ready():
 	card_database = GameData.card_database
@@ -208,12 +182,12 @@ func _sort_card_ids(ids: Array) -> Array:
 		var cb = card_database.get_card(b)
 		if ca == null or cb == null:
 			return false
-		var ra = RARITY_ORDER.get(ca.rarity, 99)
-		var rb = RARITY_ORDER.get(cb.rarity, 99)
+		var ra = UIStyle.RARITY_ORDER.get(ca.rarity, 99)
+		var rb = UIStyle.RARITY_ORDER.get(cb.rarity, 99)
 		if ra != rb:
 			return ra < rb
-		var ta = TYPE_CN.get(ca.type, ca.type)
-		var tb = TYPE_CN.get(cb.type, cb.type)
+		var ta = UIStyle.CARD_TYPE_CN.get(ca.type, ca.type)
+		var tb = UIStyle.CARD_TYPE_CN.get(cb.type, cb.type)
 		if ta != tb:
 			return ta < tb
 		return ca.name < cb.name
@@ -237,11 +211,11 @@ func _get_filtered_card_ids() -> Array:
 			continue
 		if type_filter > 0:
 			var type_cn = filter_type.get_item_text(type_filter)
-			if TYPE_CN.get(card.type, card.type) != type_cn:
+			if UIStyle.CARD_TYPE_CN.get(card.type, card.type) != type_cn:
 				continue
 		if rarity_filter > 0:
 			var rarity_cn = filter_rarity.get_item_text(rarity_filter)
-			if RARITY_CN.get(card.rarity, card.rarity) != rarity_cn:
+			if UIStyle.RARITY_CN.get(card.rarity, card.rarity) != rarity_cn:
 				continue
 		if tag_filter > 0:
 			var tag_cn = filter_tag.get_item_text(tag_filter)
@@ -290,10 +264,10 @@ func _populate_filter_options():
 		var card = card_database.get_card(card_id)
 		if card == null:
 			continue
-		var type_cn = TYPE_CN.get(card.type, card.type)
+		var type_cn = UIStyle.CARD_TYPE_CN.get(card.type, card.type)
 		if not types.has(type_cn):
 			types.append(type_cn)
-		var rarity_cn = RARITY_CN.get(card.rarity, card.rarity)
+		var rarity_cn = UIStyle.RARITY_CN.get(card.rarity, card.rarity)
 		if not rarities.has(rarity_cn):
 			rarities.append(rarity_cn)
 		for t in card.tags:
@@ -301,7 +275,7 @@ func _populate_filter_options():
 			if not tags.has(tag_cn):
 				tags.append(tag_cn)
 	types.sort()
-	rarities.sort_custom(func(a, b): return RARITY_ORDER.get(a, 99) < RARITY_ORDER.get(b, 99))
+	rarities.sort_custom(func(a, b): return UIStyle.RARITY_ORDER.get(a, 99) < UIStyle.RARITY_ORDER.get(b, 99))
 	tags.sort()
 	_rebuild_option_button(filter_type, "全部类型", types)
 	_rebuild_option_button(filter_rarity, "全部稀有度", rarities)
@@ -386,7 +360,7 @@ func _create_card_visual(card: CardData, w: float, h: float, count: int = 0, is_
 
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.08, 0.10, 1) if is_locked else Color(0.13, 0.14, 0.18, 1)
-	var rarity_color = RARITY_COLORS.get(card.rarity, Color(0.6, 0.6, 0.6))
+	var rarity_color = UIStyle.RARITY_COLORS.get(card.rarity, Color(0.6, 0.6, 0.6))
 	if is_locked:
 		rarity_color = Color(0.3, 0.3, 0.3)
 	style.border_width_left = 0
@@ -459,7 +433,7 @@ func _create_card_visual(card: CardData, w: float, h: float, count: int = 0, is_
 		type_lbl.offset_top = desc_top
 		type_lbl.offset_right = w - pad - 3
 		type_lbl.offset_bottom = desc_top + type_h
-		type_lbl.text = TYPE_CN.get(card.type, card.type)
+		type_lbl.text = UIStyle.CARD_TYPE_CN.get(card.type, card.type)
 		type_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
 		type_lbl.add_theme_font_size_override("font_size", type_size)
 		type_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -499,7 +473,7 @@ func _create_card_visual(card: CardData, w: float, h: float, count: int = 0, is_
 			rarity_lbl.offset_top = h * 0.93
 			rarity_lbl.offset_right = w - pad - 3
 			rarity_lbl.offset_bottom = h * 0.97
-			rarity_lbl.text = RARITY_CN.get(card.rarity, card.rarity)
+			rarity_lbl.text = UIStyle.RARITY_CN.get(card.rarity, card.rarity)
 			rarity_lbl.add_theme_color_override("font_color", Color.BLACK)
 			rarity_lbl.add_theme_font_size_override("font_size", rarity_size)
 			rarity_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

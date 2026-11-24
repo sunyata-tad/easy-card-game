@@ -91,9 +91,10 @@ func setup(card: CardData, pm: PlayerManager = null):
 	
 	if name_lbl:
 		name_lbl.text = card.name
+		name_lbl.add_theme_color_override("font_color", UIStyle.rarity_name_color(card.rarity))
 	
 	if type_lbl:
-		type_lbl.text = _get_type_text(card.type)
+		type_lbl.text = UIStyle.CARD_TYPE_CN.get(card.type, "")
 	
 	if desc_lbl:
 		desc_lbl.text = _get_display_text()
@@ -172,7 +173,7 @@ func _set_card_color(rarity: String) -> void:
 	var base: StyleBoxFlat = frm.get_theme_stylebox("panel") as StyleBoxFlat
 	if base == null:
 		return
-	var rarity_color := _get_rarity_color(rarity)
+	var rarity_color := UIStyle.rarity_color(rarity)
 	var sb := base.duplicate() as StyleBoxFlat
 	sb.bg_color = CARD_BG_COLOR
 	sb.border_color = rarity_color
@@ -186,12 +187,12 @@ func _set_rarity(rarity: String) -> void:
 		var band_base: StyleBoxFlat = band.get_theme_stylebox("panel") as StyleBoxFlat
 		if band_base:
 			var sb := band_base.duplicate() as StyleBoxFlat
-			sb.bg_color = _get_rarity_color(rarity)
+			sb.bg_color = UIStyle.rarity_color(rarity)
 			band.add_theme_stylebox_override("panel", sb)
 	var lbl := get_node_or_null("RarityLabel") as Label
 	if lbl == null:
 		return
-	lbl.text = _get_rarity_text(rarity)
+	lbl.text = UIStyle.rarity_cn(rarity)
 	lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
 
 ## 加载稀有度对应的卡框 PNG（叠加在最上层，中心透明不遮挡内容）
@@ -217,7 +218,7 @@ func _set_frame_art(rarity: String) -> void:
 		var gem := get_node_or_null("RarityGem") as Panel
 		if gem:
 			var gem_style := StyleBoxFlat.new()
-			gem_style.bg_color = _get_rarity_color(rarity)
+			gem_style.bg_color = UIStyle.rarity_color(rarity)
 			gem_style.set_corner_radius_all(7)
 			gem_style.border_width_left = 1
 			gem_style.border_width_top = 1
@@ -231,12 +232,6 @@ func _set_frame_art(rarity: String) -> void:
 		if gem:
 			gem.visible = false
 
-func _get_type_text(type: String) -> String:
-	match type:
-		"attack": return "攻击"
-		"skill": return "技能"
-		"power": return "能力"
-		_: return ""
 
 ## 鼠标悬停动画：放大卡牌本体（便于阅读效果）+ 摆正 + 轻微高亮
 func _animate_hover(hover: bool):
@@ -758,21 +753,3 @@ func _show_buff_tooltip() -> void:
 func _hide_buff_tooltip() -> void:
 	CardInfoBox.free_tooltip_panels(tooltip_panels)
 
-
-
-func _get_rarity_color(rarity: String) -> Color:
-	match rarity:
-		"common": return Color(0.72, 0.72, 0.75)
-		"uncommon": return Color(0.3, 0.8, 0.5)
-		"rare": return Color(0.35, 0.6, 1.0)
-		"epic": return Color(0.7, 0.4, 0.95)
-		_: return Color(0.7, 0.7, 0.7)
-
-## 稀有度中文名（角标显示）
-func _get_rarity_text(rarity: String) -> String:
-	match rarity:
-		"common": return "普通"
-		"uncommon": return "罕见"
-		"rare": return "稀有"
-		"epic": return "史诗"
-		_: return rarity

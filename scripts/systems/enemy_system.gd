@@ -12,6 +12,7 @@ signal enemy_added(enemy: EnemyUnit)         ## 敌人被添加到场上
 ## [未连接] 敌人移除通知。若已连接接收方，请删除此标记注释。
 signal enemy_removed(enemy: EnemyUnit)       ## 敌人从场上移除
 signal enemy_damaged(enemy: EnemyUnit, amount: int)  ## 敌人受到伤害
+signal enemy_blocked(enemy: EnemyUnit, amount: int)  ## 敌人格挡抵消了伤害
 signal enemy_died(enemy: EnemyUnit)          ## 敌人死亡
 ## [未连接] 敌人列表变化通知。若已连接接收方，请删除此标记注释。
 signal enemies_changed()                    ## 敌人列表发生变化
@@ -34,15 +35,7 @@ func add_enemy(enemy_data: EnemyData) -> EnemyUnit:
 func _connect_enemy_signals(enemy: EnemyUnit) -> void:
 	enemy.enemy_died.connect(_on_enemy_died.bind(enemy))
 	enemy.enemy_damaged.connect(_on_enemy_damaged.bind(enemy))
-
-## 移除指定敌人
-## [未调用] 移除敌人。若已实现调用方，请删除此标记注释。
-func remove_enemy(enemy: EnemyUnit) -> void:
-	if enemies.has(enemy):
-		enemies.erase(enemy)
-		enemy_removed.emit(enemy)
-		enemies_changed.emit()
-		_check_all_defeated()
+	enemy.blocked.connect(_on_enemy_blocked.bind(enemy))
 
 ## 获取所有敌人的副本
 func get_all_enemies() -> Array:
@@ -55,10 +48,6 @@ func get_alive_enemies() -> Array:
 		if enemy.is_alive():
 			alive.append(enemy)
 	return alive
-
-## [未调用] 获取敌人数量。若已实现调用方，请删除此标记注释。
-func get_enemy_count() -> int:
-	return enemies.size()
 
 func get_alive_count() -> int:
 	return get_alive_enemies().size()
@@ -74,16 +63,13 @@ func _on_enemy_died(enemy: EnemyUnit) -> void:
 func _on_enemy_damaged(amount: int, enemy: EnemyUnit) -> void:
 	enemy_damaged.emit(enemy, amount)
 
+func _on_enemy_blocked(amount: int, enemy: EnemyUnit) -> void:
+	enemy_blocked.emit(enemy, amount)
+
 ## 检查是否全部击败，如果是则发出信号
 func _check_all_defeated() -> void:
 	if is_all_defeated():
 		all_enemies_defeated.emit()
-
-## 清除所有敌人
-## [未调用] 清除所有敌人。若已实现调用方，请删除此标记注释。
-func clear_all() -> void:
-	enemies.clear()
-	enemies_changed.emit()
 
 ## 重置所有敌人的格挡值
 func reset_all_block() -> void:

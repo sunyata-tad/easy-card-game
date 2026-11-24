@@ -14,6 +14,7 @@ func _ready():
 func setup(relic: RelicData) -> void:
 	_relic = relic
 	$Margin/VBox/NameLabel.text = relic.name
+	$Margin/VBox/NameLabel.add_theme_color_override("font_color", UIStyle.rarity_name_color(relic.rarity))
 	$Margin/VBox/DescLabel.text = relic.description
 	if relic.flavor_text.is_empty():
 		$Margin/VBox/FlavorLabel.visible = false

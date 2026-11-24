@@ -30,6 +30,7 @@ signal strength_changed(old: int, new: int)      ## 基础力量变化（涌现�
 signal player_died()                             ## 玩家死亡
 ## [未连接] 玩家受伤通知。若已连接接收方，请删除此标记注释。
 signal player_damaged(amount: int)               ## 玩家受到伤害
+signal blocked(amount: int)                      ## 格挡抵消了伤害（发出被抵消的量，供格挡特效/反应注入）
 ## [未连接] 玩家治疗通知。若已连接接收方，请删除此标记注释。
 signal player_healed(amount: int)                ## 玩家受到治疗
 
@@ -46,19 +47,6 @@ func get_strength() -> int:
 	var buff = buff_manager.get_buff_by_id("strength")
 	return base_strength + (buff.stacks if buff else 0)
 
-
-
-## 预估攻击伤害：按完整的钩子链流程计算一次（用于 UI 显示预览值）
-## 流程：基础攻击力 → 倍率 → 加算 → 最终倍率
-func get_expected_attack_damage() -> int:
-	var v = hook_chain.trigger(HookRegistry.HOOK_CALC_BASE, base_strength, {})
-	v = hook_chain.trigger(HookRegistry.HOOK_CALC_MULT, int(v), {})
-	v = hook_chain.trigger(HookRegistry.HOOK_CALC_ADD, v, {})
-	v = hook_chain.trigger(HookRegistry.HOOK_CALC_FINAL, v, {})
-	return int(v)
-
-
-
 ## 受到伤害，返回实际伤害值
 ## 被格挡的伤害会触发 HOOK_ON_BLOCKED 钩子（供格挡反应效果注入）
 func take_damage(amount: int) -> int:
@@ -67,12 +55,16 @@ func take_damage(amount: int) -> int:
 	var actual_damage = int(hook_chain.trigger(HookRegistry.HOOK_ON_DAMAGE_TAKEN, amount, {"source_type": "enemy"}))
 	if block > 0:
 		if block >= actual_damage:
-			var blocked = actual_damage; block -= actual_damage; block_changed.emit(block)
+			var blocked_amt = actual_damage; block -= actual_damage; block_changed.emit(block)
+			blocked.emit(blocked_amt)
 			# 格挡抵消：触发 HOOK_ON_BLOCKED 钩子（供未来格挡反应效果注入）
-			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked, {})
+			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
 			return 0
 		else:
-			actual_damage -= block; block = 0; block_changed.emit(block)
+			var blocked_amt = block; actual_damage -= block; block = 0; block_changed.emit(block)
+			blocked.emit(blocked_amt)
+			# 部分破盾：盾抵消了 blocked_amt，同样触发格挡钩子
+			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
 	current_hp -= actual_damage
 	hp_changed.emit(current_hp, max_hp); player_damaged.emit(actual_damage)
 	# 死亡判定：通过钩子链允许阻止死亡 / 允许生命为负（遗物觉醒态）

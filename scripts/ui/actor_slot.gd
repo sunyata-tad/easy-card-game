@@ -7,6 +7,8 @@ signal actor_clicked(actor)
 
 var sprite: TextureRect = null
 var hp_bar: ProgressBar = null
+var block_label: Label = null
+var hp_label: Label = null
 var energy_dots: HBoxContainer = null
 var buff_bar: HBoxContainer = null
 
@@ -17,6 +19,12 @@ var original_scale: Vector2 = Vector2.ONE
 const NORMAL_COLOR := Color.WHITE
 const DEAD_COLOR := Color(0.5, 0.5, 0.5, 0.5)
 const NO_STACK_BUFFS: Array = ["skip_attack", "ignore_block", "no_discard"]
+const HP_FILL_COLOR := Color(0.85, 0.25, 0.25, 1)       ## 血条填充色（无盾，红）
+const BLOCK_FILL_COLOR := Color(1.0, 1.0, 1.0, 1)       ## 血条填充色（有盾，白）
+const BLOCK_BORDER_COLOR := Color(1.0, 1.0, 1.0, 1)     ## 血条外框色（有盾，白）
+const BLOCK_LABEL_COLOR := Color(0.45, 0.75, 1.0, 1)    ## 护盾数字色（蓝）
+
+var _hp_fill_style: StyleBoxFlat = null
 
 static var _buff_db: Dictionary = {}
 var _buff_tooltip_panel: PanelContainer = null
@@ -29,6 +37,8 @@ func _ready():
 func _resolve_nodes() -> void:
 	sprite = get_node_or_null("Sprite")
 	hp_bar = get_node_or_null("HPBar")
+	block_label = get_node_or_null("BlockLabel")
+	hp_label = get_node_or_null("HPLabel")
 	energy_dots = get_node_or_null("EnergyDots")
 	buff_bar = get_node_or_null("BuffBar")
 
@@ -39,10 +49,21 @@ func setup(p_actor, p_is_player: bool = false) -> void:
 	if hp_bar:
 		hp_bar.max_value = actor.max_hp
 		hp_bar.value = actor.current_hp
+		# per-instance 复制 fill stylebox，运行时改色/边框不串到其他 ActorSlot
+		var base_style = hp_bar.get_theme_stylebox("fill")
+		if base_style is StyleBoxFlat:
+			_hp_fill_style = (base_style as StyleBoxFlat).duplicate()
+			hp_bar.add_theme_stylebox_override("fill", _hp_fill_style)
+	if hp_label:
+		hp_label.add_theme_font_size_override("font_size", 10)
+	if block_label:
+		block_label.add_theme_font_size_override("font_size", 10)
+		block_label.add_theme_color_override("font_color", BLOCK_LABEL_COLOR)
 	_load_sprite()
 	_connect_actor_signals()
 	_update_energy_display()
 	_update_buff_bar()
+	_update_hp_display()
 
 
 func _load_sprite() -> void:
@@ -90,13 +111,31 @@ func _update_hp_display() -> void:
 		return
 	hp_bar.max_value = actor.max_hp
 	hp_bar.value = actor.current_hp
+	var has_block: bool = actor.block > 0
+	# 血量数字：只显示「35/50」
+	if hp_label:
+		hp_label.text = "%d/%d" % [actor.current_hp, actor.max_hp]
+	# 护盾数字：血量数字上方蓝色「+X」，有盾才显示
+	if block_label:
+		block_label.text = "+%d" % actor.block if has_block else ""
+		block_label.visible = has_block
+	# 血条：有盾→白色填充+白色外框；无盾→红色填充无外框
+	if _hp_fill_style:
+		if has_block:
+			_hp_fill_style.bg_color = BLOCK_FILL_COLOR
+			_hp_fill_style.border_color = BLOCK_BORDER_COLOR
+			_hp_fill_style.set_border_width_all(1)
+		else:
+			_hp_fill_style.bg_color = HP_FILL_COLOR
+			_hp_fill_style.set_border_width_all(0)
 
 ## 外部调用：更新能量圆点（亮=可用, 灰=已用, 暗=未满）
 func update_energy(available: int, maximum: int, used: int = 0) -> void:
 	if energy_dots == null:
 		return
+	# 立即释放旧圆点（free 而非 queue_free），避免同帧内新圆点 add 后旧圆点仍可见占位导致残影
 	for child in energy_dots.get_children():
-		child.queue_free()
+		child.free()
 	var unavailable = maxi(maximum - available - used, 0)
 	for i in available:
 		energy_dots.add_child(_create_energy_dot("lit"))
@@ -135,7 +174,7 @@ func _update_buff_bar() -> void:
 	if buff_bar == null or actor == null:
 		return
 	for child in buff_bar.get_children():
-		child.queue_free()
+		child.free()
 	if not actor.buff_manager:
 		return
 	for buff in actor.buff_manager.buffs:

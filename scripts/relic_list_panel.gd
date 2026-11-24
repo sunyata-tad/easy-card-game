@@ -23,6 +23,8 @@ func setup(relics: Array) -> void:
 		var row := Button.new()
 		row.text = relic.name
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_theme_color_override("font_color", UIStyle.rarity_name_color(relic.rarity))
+		row.add_theme_color_override("font_hover_color", UIStyle.rarity_name_color(relic.rarity))
 		row.mouse_entered.connect(_on_hover.bind(relic))
 		list_container.add_child(row)
 		UIStyle.attach_button_anim(row)

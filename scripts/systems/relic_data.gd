@@ -7,6 +7,7 @@ var name: String            ## 显示名称
 var description: String     ## 效果介绍（支持 \n 换行与①②③序号）
 var flavor_text: String = ""   ## 风味介绍文本（单独空间）
 var repeatable: bool = false   ## 是否可重复获取（防重复获取 bug；占位遗物为 true）
+var rarity: String = "common"  ## 稀有度（basic/common/uncommon/rare/epic），用于名称着色与分级
 
 func _init(data: Dictionary):
 	id = data.get("id", "")
@@ -14,6 +15,14 @@ func _init(data: Dictionary):
 	description = data.get("description", "")
 	flavor_text = data.get("flavor_text", "")
 	repeatable = data.get("repeatable", false)
+	rarity = data.get("rarity", "common")
 
 func duplicate() -> RelicData:
-	return RelicData.new({"id": id, "name": name, "description": description, "flavor_text": flavor_text, "repeatable": repeatable})
+	return RelicData.new({
+		"id": id,
+		"name": name,
+		"description": description,
+		"flavor_text": flavor_text,
+		"repeatable": repeatable,
+		"rarity": rarity,
+	})

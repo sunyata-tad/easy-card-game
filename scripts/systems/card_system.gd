@@ -47,8 +47,14 @@ func initialize_deck(deck: Array) -> void:
 	_emit_deck_count()
 
 ## 洗牌（随机打乱抽牌堆顺序）
+## 用 BattleRules.rng 手写 Fisher-Yates：RandomNumberGenerator 没有 shuffle()，
+## 且必须走玩法随机流（全局 RNG 被表现层逐帧占用，无法固定 seed 复现）。
 func shuffle_draw_pile() -> void:
-	draw_pile.shuffle()
+	for i in range(draw_pile.size() - 1, 0, -1):
+		var j: int = BattleRules.rng.randi_range(0, i)
+		var tmp = draw_pile[i]
+		draw_pile[i] = draw_pile[j]
+		draw_pile[j] = tmp
 
 ## 从抽牌堆抽取指定数量的卡牌到手牌
 func draw_cards(count: int) -> Array:
@@ -92,16 +98,6 @@ func recycle_played_card(card: CardData, target = null) -> void:
 	_emit_deck_count()
 
 
-## 弃置全部手牌（回牌库底部）
-func discard_hand() -> void:
-	while not hand.is_empty():
-		var card = hand.pop_back()
-		draw_pile.append(card)
-		card_discarded.emit(card)
-	
-	hand_changed.emit(hand)
-	_emit_deck_count()
-
 ## 直接将一张卡牌加入手牌（不从抽牌堆抽取，是卡牌效果产生的）
 func add_to_hand(card: CardData) -> void:
 	hand.append(card)
@@ -118,15 +114,6 @@ func move_hand_to_draw_pile(card: CardData, to_top: bool = false) -> void:
 			draw_pile.push_front(card)
 		else:
 			draw_pile.append(card)
-		hand_changed.emit(hand)
-		_emit_deck_count()
-
-## 将牌库中的一张牌移回手牌（用于"牌库回手"类效果）
-func move_discard_to_hand(card: CardData) -> void:
-	if draw_pile.has(card):
-		draw_pile.erase(card)
-		hand.append(card)
-		card_drawn.emit(card)
 		hand_changed.emit(hand)
 		_emit_deck_count()
 
@@ -160,10 +147,6 @@ func get_draw_pile_count() -> int:
 func get_discard_pile_count() -> int:
 	return 0
 
-## 获取牌组总卡牌数（包含手牌、牌库、消耗堆）
-func get_total_deck_count() -> int:
-	return draw_pile.size() + hand.size() + exhaust_pile.size()
-
 ## 发送抽牌堆/弃牌堆数量变化信号
 func _emit_deck_count() -> void:
 	deck_count_changed.emit(draw_pile.size(), discard_pile.size())
@@ -192,7 +175,7 @@ func search_and_draw_by_tag(tag: String) -> CardData:
 func exhaust_random_hand_card() -> CardData:
 	if hand.is_empty():
 		return null
-	var card = hand.pick_random()
+	var card = _pick_random_hand_card()
 	hand.erase(card)
 	exhaust_pile.append(card)
 	card_exhausted.emit(card)
@@ -204,7 +187,7 @@ func exhaust_random_hand_card() -> CardData:
 func discard_random_hand_card() -> CardData:
 	if hand.is_empty():
 		return null
-	var card = hand.pick_random()
+	var card = _pick_random_hand_card()
 	hand.erase(card)
 	draw_pile.append(card)
 	card_discarded.emit(card)
@@ -212,16 +195,11 @@ func discard_random_hand_card() -> CardData:
 	_emit_deck_count()
 	return card
 
-## 弃置指定的手牌（回牌库底部）
-func discard_specific_card(card: CardData) -> bool:
-	if not hand.has(card):
-		return false
-	hand.erase(card)
-	draw_pile.append(card)
-	card_discarded.emit(card)
-	hand_changed.emit(hand)
-	_emit_deck_count()
-	return true
+## 从手牌随机取一张（走玩法随机流，替代 Array.pick_random）
+func _pick_random_hand_card() -> CardData:
+	if hand.is_empty():
+		return null
+	return hand[BattleRules.rng.randi_range(0, hand.size() - 1)]
 
 
 ## 手动将弃牌堆洗回抽牌堆（无弃牌堆模型，此操作无需执行）

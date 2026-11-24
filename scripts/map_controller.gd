@@ -196,7 +196,7 @@ func _init_endless() -> bool:
 	max_layer_reached = 0
 	_endless_nodes.clear()
 	_endless_interactables.clear()
-	_endless_seed = randi()  ## 新开无尽局：随机种子（决定楼层类型分布）
+	_endless_seed = BattleRules.rng.randi()  ## 新开无尽局：随机种子（决定楼层类型分布，走玩法随机流）
 	
 	_endless_nodes["layer_0"] = {
 		"id": "layer_0",

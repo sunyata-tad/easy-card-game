@@ -121,6 +121,7 @@ func _trigger_on_played(enemy: EnemyUnit, card: CardData, slot_index: int, targe
 	enemy.hook_chain.trigger(HookRegistry.HOOK_AI_ON_PLAYED, 0, ctx)
 
 ## 加权抽样：按权重随机选一个元素（权重全 0 时退化为均匀随机）
+## 随机源走 BattleRules.rng（玩法随机流），保证固定 seed 可复现
 static func _weighted_pick(items: Array, weights: Array) -> Variant:
 	if items.is_empty():
 		return null
@@ -130,8 +131,8 @@ static func _weighted_pick(items: Array, weights: Array) -> Variant:
 	for w in weights:
 		total += w
 	if total <= 0.0:
-		return items.pick_random()
-	var roll = randf() * total
+		return items[BattleRules.rng.randi_range(0, items.size() - 1)]
+	var roll = BattleRules.rng.randf() * total
 	var cum: float = 0.0
 	for i in items.size():
 		cum += weights[i]

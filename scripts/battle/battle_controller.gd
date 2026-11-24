@@ -1,7 +1,6 @@
 class_name BattleController
 
 var state_machine: StateMachine
-var turn_manager: TurnManager
 var card_system: CardSystem
 var enemy_system: EnemySystem
 var player_manager: PlayerManager
@@ -31,7 +30,6 @@ func _init():
 func _initialize_systems() -> void:
 	rules = BattleRules.new()
 	state_machine = StateMachine.new()
-	turn_manager = TurnManager.new()
 	card_system = CardSystem.new()
 	card_system.max_hand_size = rules.max_hand_size
 	enemy_system = EnemySystem.new()
@@ -49,6 +47,7 @@ func _connect_signals() -> void:
 	card_system.deck_count_changed.connect(_on_deck_count_changed)
 	enemy_system.enemy_died.connect(_on_enemy_died)
 	enemy_system.enemy_damaged.connect(_on_enemy_damaged)
+	enemy_system.enemy_blocked.connect(_on_enemy_blocked)
 	effect_resolver.healing_done.connect(_on_healing_done)
 	effect_resolver.block_gained.connect(_on_block_gained)
 	enemy_system.all_enemies_defeated.connect(_on_all_enemies_defeated)
@@ -58,11 +57,20 @@ func _connect_signals() -> void:
 	player_manager.player_died.connect(_on_player_died)
 
 	player_manager.player_damaged.connect(_on_player_damaged)
+	player_manager.blocked.connect(_on_player_blocked)
 
 func _on_player_damaged(amount: int) -> void:
 	if ui_controller:
 		ui_controller.show_damage_number(player_manager, amount)
 		ui_controller.flash_player_area(amount)
+
+func _on_player_blocked(amount: int) -> void:
+	if ui_controller:
+		ui_controller.show_block_effect(player_manager, amount)
+
+func _on_enemy_blocked(enemy: EnemyUnit, amount: int) -> void:
+	if ui_controller:
+		ui_controller.show_block_effect(enemy, amount)
 
 func setup_battle(root_node: Control, initial_deck: Array = [], enemies: Array = []) -> void:
 	ui_controller = UIController.new(root_node)
@@ -79,14 +87,26 @@ func setup_battle(root_node: Control, initial_deck: Array = [], enemies: Array =
 
 	# 加载遗物（规则改变来源）并注入战斗上下文
 	_load_player_relics()
-	# 添加敌人：支持 EnemyData（无坐标默认居中）或 Dictionary（带id+x+y坐标）
+	# 添加敌人：支持 EnemyData（无坐标，自动水平布局）或 Dictionary（带id+x+y坐标）
 	const CENTER_X := 130.0  # (320-60)/2
 	const CENTER_Y := 139.0  # (350-72)/2
+	const ENEMY_SPACING := 110.0  # 多敌人水平间距（参考精英战斗坐标 75/185）
+	# 预计算无坐标（EnemyData）敌人的水平布局，避免多个敌人重叠在同一位置
+	var no_coord_count := 0
+	for enemy_entry in enemies:
+		if enemy_entry is EnemyData:
+			no_coord_count += 1
+	var no_coord_index := 0
 	for enemy_entry in enemies:
 		if enemy_entry is EnemyData:
 			var unit = enemy_system.add_enemy(enemy_entry)
-			unit.position_x = CENTER_X
+			if no_coord_count <= 1:
+				unit.position_x = CENTER_X
+			else:
+				var total_width = (no_coord_count - 1) * ENEMY_SPACING
+				unit.position_x = CENTER_X - total_width / 2.0 + no_coord_index * ENEMY_SPACING
 			unit.position_y = CENTER_Y
+			no_coord_index += 1
 		elif enemy_entry is Dictionary:
 			var ed = enemy_database.get_enemy(enemy_entry.get("id", ""))
 			if ed:
@@ -160,15 +180,12 @@ func _on_state_enter(state: int) -> void:
 		StateMachine.BattleState.TURN_PREPARE: _on_turn_prepare_phase()
 		StateMachine.BattleState.ENEMY_SELECT: _on_enemy_select_phase()
 		StateMachine.BattleState.PLAYER_SELECT: _on_player_select_phase()
-		StateMachine.BattleState.PLAYER_TURN: _on_player_turn_phase()
 		StateMachine.BattleState.RESOLVING: _on_resolving_phase()
-		StateMachine.BattleState.ENEMY_TURN: _on_enemy_turn_phase()
 		StateMachine.BattleState.TURN_END: _on_turn_end_phase()
 		StateMachine.BattleState.VICTORY: _on_victory()
 		StateMachine.BattleState.DEFEAT: _on_defeat()
 
 func _on_battle_init() -> void:
-	turn_manager.reset()
 	is_first_turn = true
 	is_discard_phase = false
 
@@ -210,24 +227,11 @@ func _on_draw_phase() -> void:
 		state_machine.change_state(StateMachine.BattleState.TURN_PREPARE)
 
 
-func _on_player_turn_phase() -> void:
-	ui_controller.set_interactive(true)
-	_update_player_ui()
-	if state_machine.previous_state != StateMachine.BattleState.RESOLVING:
-		ui_controller.show_turn_banner("你的回合")
-
 func _on_resolving_phase() -> void:
 	ui_controller.set_interactive(false)
 	ui_controller.deactivate_dice_and_hide_hand()
 	# 结算中：按钮灰色不可用
 	ui_controller.show_end_turn_button("回合开始", false)
-
-func _on_enemy_turn_phase() -> void:
-	ui_controller.set_interactive(false)
-	ui_controller.show_turn_banner("敌人回合")
-	turn_manager.start_new_turn(false)
-	turn_changed.emit(false)
-	await _execute_enemy_turns()
 
 ## B4: 回合准备阶段——骰子速度未知(?)，等待玩家按下"回合准备"
 func _on_turn_prepare_phase() -> void:
@@ -376,7 +380,6 @@ func _resolve_end_turn() -> void:
 	is_discard_phase = false
 
 	await _process_turn_end_effects()
-	turn_manager.end_current_turn()
 	if not state_machine.is_battle_active() or _check_battle_end_state():
 		return
 	state_machine.change_state(StateMachine.BattleState.DRAW_PHASE)
@@ -417,53 +420,10 @@ func _process_turn_end_effects() -> void:
 		enemy.buff_manager.decrease_durations()
 		enemy.buff_manager.remove_at_turn_end()
 
-func _perform_attack(source, target, base_damage: int) -> void:
-	if not source or not target:
-		return
-	var hc = source.hook_chain if source.hook_chain else null
-	if source is PlayerManager and hc:
-		var ctx: Dictionary = {}
-		hc.trigger(HookRegistry.HOOK_ON_ATTACK_START, 0, ctx)
-		var base = hc.trigger(HookRegistry.HOOK_CALC_BASE, source.base_strength, ctx)
-		base = int(hc.trigger(HookRegistry.HOOK_CALC_MULT, int(base), ctx))
-		var add = hc.trigger(HookRegistry.HOOK_CALC_ADD, 0, ctx)
-		var raw = int(base) + int(add)
-		var final_dmg = hc.trigger(HookRegistry.HOOK_CALC_FINAL, raw, ctx)
-		hc.trigger(HookRegistry.HOOK_ON_ATTACK_HIT, final_dmg, {"hit_index": 0})
-		if target is EnemyUnit:
-			var actual = target.take_damage(final_dmg, ctx.get("ignore_block", false))
-			ui_controller.update_single_enemy(target)
-			ui_controller.show_damage_number(target, actual)
-		elif target is PlayerManager:
-			var actual = target.take_damage(final_dmg)
-			ui_controller.show_damage_number(target, actual)
-		hc.trigger(HookRegistry.HOOK_ON_ATTACK_END, 0, ctx)
-		return
-	if hc:
-		var ctx: Dictionary = {}
-		hc.trigger(HookRegistry.HOOK_ON_ATTACK_START, base_damage, ctx)
-		var hit_value = hc.trigger(HookRegistry.HOOK_CALC_BASE, base_damage, ctx)
-		hit_value = hc.trigger(HookRegistry.HOOK_CALC_MULT, hit_value, ctx)
-		hit_value = hc.trigger(HookRegistry.HOOK_CALC_ADD, hit_value, ctx)
-		hit_value = hc.trigger(HookRegistry.HOOK_CALC_FINAL, hit_value, ctx)
-		hit_value = hc.trigger(HookRegistry.HOOK_ON_ATTACK_HIT, hit_value, {"hit_index": 0})
-		if target is PlayerManager:
-			var actual = target.take_damage(hit_value)
-			ui_controller.show_damage_number(target, actual)
-		hc.trigger(HookRegistry.HOOK_ON_ATTACK_END, 0, ctx)
-		return
-	var actual = target.take_damage(base_damage)
-	ui_controller.show_damage_number(target, actual)
-
 func _tick_buffs_on_turn_end(target) -> void:
 	if target.has_method("get") and target.get("buff_manager"):
 		for effect in target.buff_manager.tick_buffs("on_turn_end"):
 			_apply_tick_effect(target, effect)
-
-func _execute_enemy_turns() -> void:
-	await get_tree().create_timer(0.3).timeout
-	state_machine.change_state(StateMachine.BattleState.TURN_END)
-
 
 func _tick_buffs_on_turn_start(target) -> void:
 	if target.has_method("get") and target.get("buff_manager"):
@@ -485,43 +445,6 @@ func _apply_tick_effect(target, effect: Dictionary) -> void:
 				target.heal(value * stacks)
 			elif target is EnemyUnit:
 				target.heal(value * stacks)
-
-func play_card(card: CardData, target = null) -> bool:
-	if not state_machine.is_player_turn():
-		return false
-	# 出牌条件检查（如逆流：生命低于最大10%才可打出）
-	if not card.can_play(player_manager):
-		ui_controller.show_state_message("条件不满足，无法打出：%s" % card.name, 1.2)
-		return false
-	# 能量检查
-	if not player_manager.can_afford(card.cost):
-		ui_controller.show_state_message("能量不足，无法打出：%s" % card.name, 1.2)
-		return false
-	var target_to_use = target
-	if card.target_type == "self":
-		target_to_use = player_manager
-	elif card.target_type == "single_enemy" and target == null:
-
-		return false
-	if card.target_type == "single_enemy" and target_to_use == null:
-		return false
-	state_machine.change_state(StateMachine.BattleState.RESOLVING)
-	player_manager.spend_energy(card.cost)
-	effect_resolver.resolve_effects(card.effects, player_manager, target_to_use)
-	card_system.play_card(card, target_to_use)
-	_update_player_ui()
-	await get_tree().create_timer(0.3).timeout
-	if not state_machine.is_battle_active():
-		return true
-	if not _check_battle_end_state():
-		state_machine.change_state(StateMachine.BattleState.PLAYER_TURN)
-	return true
-
-func end_player_turn() -> void:
-	if not state_machine.is_player_turn():
-		return
-	sync_player_stats_to_gamedata()
-	state_machine.change_state(StateMachine.BattleState.ENEMY_TURN)
 
 func _on_card_played(card: CardData, _target) -> void:
 	if not ui_controller.is_card_select_active():
@@ -640,7 +563,6 @@ func _on_ui_card_dropped(card: CardData, target) -> void:
 				card_node.reset_position()
 
 
-
 func _on_ui_enemy_selected(enemy: EnemyUnit) -> void:
 	player_manager.selected_target = enemy
 	if ui_controller:
@@ -655,7 +577,6 @@ func _on_ui_end_turn_clicked() -> void:
 	if state_machine.is_player_select():
 		on_turn_start_clicked()
 		return
-	end_player_turn()
 
 func get_tree():
 	return Engine.get_main_loop()
@@ -964,7 +885,6 @@ func _recycle_play_card(play: Dictionary) -> void:
 			e_cs.play_card(card, target)
 
 
-
 ## B4: 获取对该卡牌效果产生影响的来源标注（buff/遗物等）
 ## 返回格式：["力量：伤害+2", "易伤：受到伤害×1.5", ...]
 func _get_effect_sources(card: CardData, source, target) -> Dictionary:
@@ -991,7 +911,6 @@ func _get_effect_sources(card: CardData, source, target) -> Dictionary:
 		if tgt_bm:
 			player_sources.append_array(tgt_bm.get_source_annotations(has_damage, has_block, false))
 	return {"player": player_sources, "enemy": enemy_sources}
-
 
 
 func _get_buff_manager(unit) -> BuffManager:
