@@ -13,12 +13,15 @@ const RESULT_FILE := "user://test_result.json"
 const POLL_INTERVAL := 0.05
 const SOCKET_PORT_DEFAULT := 9876
 const LogTail := preload("res://scripts/test/log_tail.gd")
+const PlayerActions := preload("res://scripts/test/player_actions.gd")
 
 var _timer := 0.0
 var _busy := false
 var _server: TCPServer = null
 var _client: StreamPeerTCP = null
 var _recv_buffer := PackedByteArray()
+## 语义动作层（harness-only）：get_actions / act / wait_until 共用
+var _player_actions = null
 ## 引擎运行时错误的唯一来源 = 引擎日志文件（不再维护永远为空的 _error_log 内存通道）
 ## 两条独立偏移的读取器：get_errors 与批量响应的 game_errors 互不"吃掉"对方的错误
 var _log_tail = LogTail.new()
@@ -215,8 +218,116 @@ func _execute_command(action: String, args: Dictionary) -> Dictionary:
 			return _cmd_get_errors()
 		"inject_error":
 			return _cmd_inject_error(args)
+		"get_actions":
+			return _cmd_get_actions()
+		"act":
+			return await _cmd_act(args)
+		"wait_until":
+			return await _cmd_wait_until(args)
 		_:
 			return {"success": false, "error": "unknown cmd: %s" % action}
+
+# === 语义动作（get_actions / act / wait_until）===
+
+func _ensure_actions():
+	if _player_actions == null:
+		_player_actions = PlayerActions.new(self)
+	return _player_actions
+
+func _cmd_get_actions() -> Dictionary:
+	var pa = _ensure_actions()
+	return {"success": true, "data": {"state": pa.state(), "actions": pa.list_actions()}}
+
+func _cmd_act(args: Dictionary) -> Dictionary:
+	var pa = _ensure_actions()
+	var timeout: float = float(args.get("timeout", 8.0))
+	# 批量形态：{"actions": [{"id": "...", "params": {}}, ...]}
+	if args.get("actions") is Array:
+		var batch_results: Array = []
+		var all_ok := true
+		var continue_on_error: bool = bool(args.get("continue_on_error", false))
+		for item in args.actions:
+			var one: Dictionary = item if item is Dictionary else {}
+			var id := str(one.get("id", ""))
+			var params: Dictionary = one.get("params", {}) if one.get("params") is Dictionary else {}
+			var result: Dictionary = pa.perform(id, params)
+			if result.get("ok", false):
+				var settled := await _wait_state_stable(timeout, _transitional_for(id))
+				if not settled:
+					result = {"ok": false, "code": "timeout"}
+			batch_results.append({
+				"id": id,
+				"ok": result.get("ok", false),
+				"code": result.get("code", ""),
+				"state": pa.state(),
+			})
+			if not result.get("ok", false):
+				all_ok = false
+				if not continue_on_error:
+					break
+		return {"success": all_ok, "data": {"results": batch_results, "state": pa.state()}}
+	var id: String = str(args.get("id", ""))
+	var params: Dictionary = args.get("params", {}) if args.get("params") is Dictionary else {}
+	var result: Dictionary = pa.perform(id, params)
+	if result.get("ok", false):
+		var settled := await _wait_state_stable(timeout, _transitional_for(id))
+		if not settled:
+			return {"success": false, "data": {"ok": false, "code": "timeout", "state": pa.state()}}
+	return {
+		"success": result.get("ok", false),
+		"data": {"ok": result.get("ok", false), "code": result.get("code", ""), "state": pa.state()},
+	}
+
+## 推进回合后要等过"结算中"的过渡态，才算真正稳定
+func _transitional_for(id: String) -> Array:
+	if id == "battle:end_turn":
+		return ["RESOLVING", "TURN_END", "ENEMY_SELECT"]
+	return []
+
+## 等场景/战斗/回合连续稳定；返回 false 表示超时
+func _wait_state_stable(timeout: float, avoid_battles: Array = []) -> bool:
+	var pa = _ensure_actions()
+	var deadline := Time.get_ticks_msec() + int(maxf(timeout, 0.1) * 1000.0)
+	var last_key := ""
+	var stable := 0
+	while Time.get_ticks_msec() < deadline:
+		var st: Dictionary = pa.state()
+		var battle := str(st.get("battle", ""))
+		if avoid_battles.has(battle):
+			last_key = ""
+			stable = 0
+		else:
+			var key := "%s|%s|%s" % [st.get("scene", ""), battle, st.get("turn", 0)]
+			if key == last_key:
+				stable += 1
+				if stable >= 3:
+					return true
+			else:
+				stable = 0
+				last_key = key
+		await get_tree().process_frame
+	return false
+
+func _cmd_wait_until(args: Dictionary) -> Dictionary:
+	var pa = _ensure_actions()
+	var cond: String = str(args.get("cond", ""))
+	var timeout: float = float(args.get("timeout", 8.0))
+	var start := Time.get_ticks_msec()
+	var deadline := start + int(maxf(timeout, 0.1) * 1000.0)
+	while true:
+		if pa.match_condition(cond):
+			return {
+				"success": true,
+				"data": {"matched": true, "waited": float(Time.get_ticks_msec() - start) / 1000.0, "state": pa.state()},
+			}
+		if Time.get_ticks_msec() >= deadline:
+			return {
+				"success": false,
+				"error": "timeout",
+				"data": {"matched": false, "waited": float(Time.get_ticks_msec() - start) / 1000.0, "state": pa.state()},
+			}
+		await get_tree().process_frame
+	return {"success": false, "error": "unreachable"}
 
 func _check_command() -> void:
 	if not FileAccess.file_exists(CMD_FILE):
@@ -295,6 +406,8 @@ func _cmd_get_scene_info() -> Dictionary:
 		"scene_class": s.get_class(),
 		"in_battle": _find_battle_scene() != null,
 	}
+	if "scene_file_path" in s:
+		data["scene_file"] = s.scene_file_path
 	var child_names: Array = []
 	for c in s.get_children():
 		child_names.append(c.name)
@@ -316,9 +429,25 @@ func _cmd_list_buttons() -> Dictionary:
 
 func _collect_buttons(node: Node, out: Array) -> void:
 	if node is Button:
-		out.append({"text": node.text, "path": str(node.get_path())})
-	if node is ConfirmationDialog:
-		out.append({"text": node.ok_button_text, "path": str(node.get_path()), "type": "dialog"})
+		var b := node as Button
+		out.append({
+			"text": b.text,
+			"path": str(b.get_path()),
+			"disabled": b.disabled,
+			"visible": b.is_visible_in_tree(),
+		})
+	if node is AcceptDialog:
+		var d := node as AcceptDialog
+		var entry := {
+			"text": d.ok_button_text,
+			"path": str(d.get_path()),
+			"type": "dialog",
+			"visible": d.visible,
+		}
+		var cancel_btn: Button = d.get_cancel_button()
+		if cancel_btn:
+			entry["cancel_text"] = cancel_btn.text
+		out.append(entry)
 	for c in node.get_children():
 		_collect_buttons(c, out)
 
@@ -327,6 +456,8 @@ func _cmd_get_state() -> Dictionary:
 	var data := {"scene": s.name if s else "null"}
 	if s:
 		data["scene_class"] = s.get_class()
+		if "scene_file_path" in s:
+			data["scene_file"] = s.scene_file_path
 		var child_names: Array = []
 		for c in s.get_children():
 			child_names.append(c.name)
@@ -366,15 +497,25 @@ func _cmd_get_state() -> Dictionary:
 				data["turn"] = bc.turn_count
 			var uc = bc.ui_controller
 			if uc:
+				var dice_nodes = uc.get("_dice_nodes")
+				var dice_cards = uc.get("_dice_cards")
 				data["dice"] = []
-				var dc = uc.get("_dice_cards")
-				if dc:
-					for d in dc:
-						if d:
-							data["dice"].append({"name": d.name})
-						else:
-							data["dice"].append(null)
+				var slot_count: int = 0
+				if dice_cards:
+					slot_count = dice_cards.size()
+				if dice_nodes and dice_nodes.size() > slot_count:
+					slot_count = dice_nodes.size()
+				for i in slot_count:
+					var slot := {"slot": i, "name": null, "value": null}
+					if dice_cards and i < dice_cards.size() and dice_cards[i]:
+						slot["name"] = dice_cards[i].name
+					if dice_nodes and i < dice_nodes.size() and dice_nodes[i] and is_instance_valid(dice_nodes[i]):
+						slot["value"] = dice_nodes[i].get("dice_value")
+					data["dice"].append(slot)
 				data["active_dice"] = uc.get("_active_dice_index")
+				var hc = uc.get("hand_container")
+				if hc and is_instance_valid(hc):
+					data["hand_visible"] = hc.visible
 			data["awaiting_dice_target"] = uc.get("_awaiting_dice_target")
 
 			var dt = uc.get("_dice_targets")
@@ -385,6 +526,23 @@ func _cmd_get_state() -> Dictionary:
 						data["dice_targets"].append({"is_player": t.get("is_player"), "enemy_index": t.get("enemy_index"), "slot_index": t.get("slot_index")})
 					else:
 						data["dice_targets"].append(null)
+			var bars = uc.get("_enemy_dice_bars")
+			if bars:
+				data["enemy_dice"] = []
+				var enemy_keys: Array = bars.keys()
+				enemy_keys.sort()
+				for ei in enemy_keys:
+					var bar_data = bars[ei]
+					var enemy_slots: Array = []
+					var enemy_nodes = bar_data.get("nodes")
+					if enemy_nodes:
+						for si in enemy_nodes.size():
+							var n = enemy_nodes[si]
+							var v = null
+							if n and is_instance_valid(n):
+								v = n.get("dice_value")
+							enemy_slots.append({"slot": si, "value": v})
+					data["enemy_dice"].append({"enemy_index": ei, "slots": enemy_slots})
 	return {"success": true, "data": data}
 
 func _collect_buffs(bm) -> Array:
@@ -417,6 +575,9 @@ func _cmd_click(args: Dictionary) -> Dictionary:
 	if btn == null:
 		btn = _find_button_by_text(get_tree().root, target)
 	if btn:
+		# 玩家只能点看得见的按钮：隐藏节点（如已关闭但仍留在树里的弹窗按钮）不响应
+		if not btn.is_visible_in_tree():
+			return {"success": false, "error": "button hidden (not clickable): %s" % target}
 		btn.emit_signal("pressed")
 		return {"success": true, "data": "clicked: %s" % target}
 	# 找 ConfirmationDialog/AcceptDialog，按 ok_button_text 匹配
@@ -424,9 +585,34 @@ func _cmd_click(args: Dictionary) -> Dictionary:
 	if dialog == null:
 		dialog = _find_dialog_by_ok_text(get_tree().root, target)
 	if dialog:
+		if not dialog.visible:
+			return {"success": false, "error": "dialog hidden (not clickable): %s" % target}
 		dialog.emit_signal("confirmed")
 		return {"success": true, "data": "confirmed dialog: %s" % target}
+	# 对话框的取消键是内部 Button（get_children() 默认不含内部子节点），按文字找并真正按下它：
+	# 这样 AcceptDialog 自己的 _cancel_pressed 会 hide() + emit canceled，与玩家点取消一致。
+	var cancel_dialog := _find_dialog_by_cancel_text(s if s else get_tree().root, target)
+	if cancel_dialog == null:
+		cancel_dialog = _find_dialog_by_cancel_text(get_tree().root, target)
+	if cancel_dialog:
+		if not (cancel_dialog as AcceptDialog).visible:
+			return {"success": false, "error": "dialog hidden (not clickable): %s" % target}
+		var cancel_btn: Button = (cancel_dialog as AcceptDialog).get_cancel_button()
+		cancel_btn.emit_signal("pressed")
+		return {"success": true, "data": "canceled dialog: %s" % target}
 	return {"success": false, "error": "button not found: %s" % target}
+
+func _find_dialog_by_cancel_text(root: Node, text: String) -> AcceptDialog:
+	if root is AcceptDialog:
+		var d := root as AcceptDialog
+		var cb: Button = d.get_cancel_button()
+		if cb and cb.text == text:
+			return d
+	for c in root.get_children():
+		var r := _find_dialog_by_cancel_text(c, text)
+		if r:
+			return r
+	return null
 
 func _find_dialog_by_ok_text(root: Node, text: String) -> ConfirmationDialog:
 	if root is ConfirmationDialog:
@@ -590,10 +776,18 @@ func _cmd_end_turn() -> Dictionary:
 	var bc = s.get("battle_controller")
 	if bc == null or bc.ui_controller == null:
 		return {"success": false, "error": "no ui_controller"}
-	var btn := _find_button_by_text(s, "结束回合")
+	# 阶段推进键的文字随状态变化（回合准备 / 回合开始），先按节点名找，再按常见文字兜底
+	var btn: Button = s.get_node_or_null("EndTurnButton") as Button
+	if btn == null:
+		for label in ["结束回合", "回合准备", "回合开始"]:
+			btn = _find_button_by_text(s, label)
+			if btn:
+				break
 	if btn:
+		if not btn.is_visible_in_tree():
+			return {"success": false, "error": "end turn button hidden (not clickable)"}
 		btn.emit_signal("pressed")
-		return {"success": true, "data": "end turn"}
+		return {"success": true, "data": "end turn (button: %s)" % btn.text}
 	return {"success": false, "error": "end turn button not found"}
 
 func _cmd_inspect(args: Dictionary) -> Dictionary:
@@ -846,6 +1040,8 @@ func _cmd_click_and_capture(args: Dictionary) -> Dictionary:
 		btn = _find_button_by_text(get_tree().root, text)
 	if btn == null:
 		return {"success": false, "error": "button not found: %s" % text}
+	if not btn.is_visible_in_tree():
+		return {"success": false, "error": "button hidden (not clickable): %s" % text}
 	btn.emit_signal("pressed")
 	await get_tree().process_frame
 	var saved: Array = []

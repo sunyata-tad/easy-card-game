@@ -517,12 +517,9 @@ func _update_initial_ui() -> void:
 func _on_ui_card_clicked(card: CardData, card_node: Control) -> void:
 	if card == null or ui_controller.is_card_select_active():
 		return
-	# 玩家选牌阶段：点击手牌装载到骰子
+	# 玩家选牌阶段：点击手牌装载到骰子（统一走 request_play_card）
 	if state_machine.is_player_select():
-		if ui_controller.has_active_dice():
-			ui_controller.load_card_to_dice(card, card_node)
-			_update_new_flow_hud()
-		return
+		request_play_card(card, -1, card_node)
 
 
 func _on_ui_card_played(card: CardData, target) -> void:
@@ -530,12 +527,7 @@ func _on_ui_card_played(card: CardData, target) -> void:
 		return
 	# 玩家选牌阶段：装载到骰子（而非直接打出）
 	if state_machine.is_player_select():
-		if ui_controller.has_active_dice():
-			var card_node = ui_controller.get_card_node(card)
-			ui_controller.load_card_to_dice(card, card_node)
-			_update_new_flow_hud()
-		else:
-			pass
+		request_play_card(card)
 
 func _on_ui_card_cancelled(card: CardData) -> void:
 
@@ -553,12 +545,10 @@ func _on_ui_card_dropped(card: CardData, target) -> void:
 		if card_node and card_node.has_method("reset_position"):
 			card_node.reset_position()
 		return
-	# 玩家选牌阶段，装载到骰子
+	# 玩家选牌阶段，装载到骰子（统一走 request_play_card）
 	if state_machine.is_player_select():
-		if ui_controller.has_active_dice():
-			ui_controller.load_card_to_dice(card, card_node)
-			_update_new_flow_hud()
-		else:
+		var result: Dictionary = request_play_card(card, -1, card_node)
+		if not result.get("ok", false):
 			if card_node and card_node.has_method("reset_position"):
 				card_node.reset_position()
 
@@ -568,15 +558,62 @@ func _on_ui_enemy_selected(enemy: EnemyUnit) -> void:
 	if ui_controller:
 		ui_controller.clear_target_highlights()
 
-func _on_ui_end_turn_clicked() -> void:
-	# 回合准备阶段（按下"回合准备"→投骰+敌人意图）
+## ==== 玩家动作规范入口（UI 点击与 harness act 共用同一条链）====
+## 返回 {ok: bool, code: String}。相位前置校验由动作层（player_actions）负责；
+## 这里只做"执行前必须成立"的参数/状态校验，保证 UI 与 API 同路。
+func request_select_dice(index: int) -> Dictionary:
+	if ui_controller == null:
+		return {"ok": false, "code": "wrong_state"}
+	return ui_controller.request_select_dice(index)
+
+func request_unload_dice(index: int) -> Dictionary:
+	if ui_controller == null:
+		return {"ok": false, "code": "wrong_state"}
+	return ui_controller.request_unload_dice(index)
+
+func request_select_target(enemy_idx: int, slot_idx: int) -> Dictionary:
+	if ui_controller == null:
+		return {"ok": false, "code": "wrong_state"}
+	return ui_controller.request_select_target(enemy_idx, slot_idx)
+
+func request_play_card(card: CardData, dice_index: int = -1, card_node = null) -> Dictionary:
+	if card == null:
+		return {"ok": false, "code": "not_found"}
+	if ui_controller == null:
+		return {"ok": false, "code": "wrong_state"}
+	if dice_index >= 0 and int(ui_controller.get("_active_dice_index")) != dice_index:
+		var select_result: Dictionary = ui_controller.request_select_dice(dice_index)
+		if not select_result.get("ok", false):
+			return select_result
+	if not ui_controller.has_active_dice():
+		return {"ok": false, "code": "needs_dice"}
+	if not ui_controller.current_hand_cards.has(card):
+		return {"ok": false, "code": "not_found"}
+	var node = card_node
+	if node == null:
+		node = ui_controller.get_card_node(card)
+	var loaded: bool = ui_controller.load_card_to_dice(card, node)
+	if not loaded:
+		return {"ok": false, "code": "disabled"}
+	_update_new_flow_hud()
+	return {"ok": true, "code": "ok"}
+
+## 相位自动分派：TURN_PREPARE → 回合准备；PLAYER_SELECT → 结算
+func request_end_turn() -> Dictionary:
+	if state_machine == null:
+		return {"ok": false, "code": "wrong_state"}
 	if state_machine.is_turn_prepare():
 		on_turn_prepare_clicked()
-		return
-	# 玩家选牌阶段（按下"回合开始"→结算）
+		return {"ok": true, "code": "ok"}
 	if state_machine.is_player_select():
+		if ui_controller and ui_controller.has_unresolved_dice_targets():
+			return {"ok": false, "code": "needs_target"}
 		on_turn_start_clicked()
-		return
+		return {"ok": true, "code": "ok"}
+	return {"ok": false, "code": "wrong_state"}
+
+func _on_ui_end_turn_clicked() -> void:
+	request_end_turn()
 
 func get_tree():
 	return Engine.get_main_loop()

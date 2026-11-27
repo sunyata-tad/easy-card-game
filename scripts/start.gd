@@ -104,10 +104,15 @@ func play_entry_animation() -> void:
 
 ## 新游戏：有存档时先弹确认框，无存档直接开始
 func _on_start_pressed() -> void:
+	request_menu_start()
+
+## 语义入口：开始游戏（harness act 与 UI 点击同一条链）
+func request_menu_start() -> Dictionary:
 	if SaveManager.has_save():
 		_show_new_game_confirmation()
-	else:
-		_start_new_game()
+		return {"ok": true, "code": "ok"}
+	_start_new_game()
+	return {"ok": true, "code": "ok"}
 
 func _show_new_game_confirmation():
 	if _confirmation_dialog == null:
@@ -153,14 +158,18 @@ func _load_player_deck():
 
 ## 继续游戏：读取存档，根据进度跳转到对应场景
 func _on_continue_pressed() -> void:
+	request_menu_continue()
+
+## 语义入口：继续游戏
+func request_menu_continue() -> Dictionary:
 	if not SaveManager.has_save():
 		push_warning("No save file found")
-		return
+		return {"ok": false, "code": "disabled"}
 
 	var save_data = SaveManager.load_game()
 	if save_data.is_empty():
 		push_error("Failed to load save")
-		return
+		return {"ok": false, "code": "disabled"}
 
 	SaveManager.apply_game_data(save_data)
 
@@ -169,6 +178,14 @@ func _on_continue_pressed() -> void:
 	var map_state = save_data.get("map_state", {})
 	var continue_button = get_node_or_null("MenuCenter/MenuBox/Button_continue")
 	TransitionManager.transition(func(): _continue_to_scene(progress, map_id, map_state), continue_button)
+	return {"ok": true, "code": "ok"}
+
+## 语义入口：确认覆盖存档（仅当确认框可见）
+func request_menu_confirm() -> Dictionary:
+	if _confirmation_dialog == null or not is_instance_valid(_confirmation_dialog) or not _confirmation_dialog.visible:
+		return {"ok": false, "code": "wrong_state"}
+	_start_new_game()
+	return {"ok": true, "code": "ok"}
 
 func _continue_to_scene(progress: int, map_id: String, map_state: Dictionary) -> void:
 	match progress:

@@ -693,38 +693,79 @@ func _apply_dice_style(panel: Control, active: bool, filled: bool = false) -> vo
 		panel.set_state_colors(filled, active)
 
 
+## ==== 玩家动作规范入口（UI 点击与 harness act 共用同一条链）====
+## 这些函数只改 UI 状态，不决定"现在该不该做"（相位校验在 battle_controller / 动作层）。
+
+## 选中/切换激活骰子（等价旧 _on_dice_input 左键点击玩家骰子）
+func request_select_dice(index: int) -> Dictionary:
+	if index < 0 or index >= _dice_nodes.size():
+		return {"ok": false, "code": "not_found"}
+	var node = _dice_nodes[index]
+	if node == null or not is_instance_valid(node):
+		return {"ok": false, "code": "not_found"}
+	if _active_dice_index == index:
+		# 再次点击同一骰子：取消选中 → 手牌消失
+		deactivate_dice_and_hide_hand()
+	else:
+		# 激活该骰子，显示对应手牌
+		if _active_dice_index >= 0 and _active_dice_index < _dice_nodes.size():
+			_apply_dice_style(_dice_nodes[_active_dice_index], false, _dice_cards[_active_dice_index] != null)
+		_apply_dice_style(node, true, _dice_cards[index] != null)
+		_active_dice_index = index
+		if node is DiceHex:
+			node.set_hover_scale(1.15)
+		set_hand_visible(true)
+		_update_arrow_visibility()
+	return {"ok": true, "code": "ok"}
+
+## 把激活骰子指向敌方骰子（等价旧 _on_dice_input 点击敌方骰子）
+func request_select_target(enemy_idx: int, slot_idx: int) -> Dictionary:
+	if _awaiting_dice_target < 0:
+		return {"ok": false, "code": "wrong_state"}
+	# 残留状态清除：对应骰子没有卡牌时，状态已过期（与旧点击行为一致）
+	if _awaiting_dice_target >= _dice_cards.size() or _dice_cards[_awaiting_dice_target] == null:
+		_awaiting_dice_target = -1
+		_unhighlight_enemy_dice()
+		return {"ok": false, "code": "wrong_state"}
+	var bar_data = _enemy_dice_bars.get(enemy_idx)
+	if bar_data == null:
+		return {"ok": false, "code": "not_found"}
+	var nodes: Array = bar_data.get("nodes", [])
+	if slot_idx < 0 or slot_idx >= nodes.size():
+		return {"ok": false, "code": "not_found"}
+	if nodes[slot_idx] == null or not is_instance_valid(nodes[slot_idx]):
+		return {"ok": false, "code": "not_found"}
+	_set_dice_target(_awaiting_dice_target, enemy_idx, slot_idx)
+	return {"ok": true, "code": "ok"}
+
+## 卸载骰子装载的卡（玩家骰子；is_enemy 仅保留旧 UI 右键对敌方骰子的行为）
+func request_unload_dice(index: int, is_enemy: bool = false, enemy_idx: int = -1) -> Dictionary:
+	if is_enemy:
+		var bar_data = _enemy_dice_bars.get(enemy_idx)
+		if bar_data == null or index < 0 or index >= bar_data.cards.size():
+			return {"ok": false, "code": "not_found"}
+		if bar_data.cards[index] == null:
+			return {"ok": false, "code": "not_found"}
+		_unload_dice_card(index, true, enemy_idx)
+		return {"ok": true, "code": "ok"}
+	if index < 0 or index >= _dice_cards.size():
+		return {"ok": false, "code": "not_found"}
+	if _dice_cards[index] == null:
+		return {"ok": false, "code": "not_found"}
+	_unload_dice_card(index, false, -1)
+	return {"ok": true, "code": "ok"}
+
 ## B4: 骰子交互（左键激活/取消，右键卸载）
 func _on_dice_input(event: InputEvent, index: int, is_enemy: bool, enemy_idx: int) -> void:
 	if not (event is InputEventMouseButton and event.pressed):
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if is_enemy:
-			# 等待选敌方骰子作为对拼目标
-			if _awaiting_dice_target >= 0:
-				# 残留状态清除：如果对应骰子无卡牌，说明状态过期
-				if _awaiting_dice_target >= _dice_cards.size() or _dice_cards[_awaiting_dice_target] == null:
-					_awaiting_dice_target = -1
-					_unhighlight_enemy_dice()
-				else:
-					_set_dice_target(_awaiting_dice_target, enemy_idx, index)
-			return
-		var node = _dice_nodes[index]
-		if _active_dice_index == index:
-			# 再次点击同一骰子：取消选中 → 手牌消失
-			deactivate_dice_and_hide_hand()
+			request_select_target(enemy_idx, index)
 		else:
-			# 激活该骰子，显示对应手牌
-			if _active_dice_index >= 0 and _active_dice_index < _dice_nodes.size():
-				_apply_dice_style(_dice_nodes[_active_dice_index], false, _dice_cards[_active_dice_index] != null)
-			_apply_dice_style(node, true, _dice_cards[index] != null)
-			_active_dice_index = index
-			if node is DiceHex:
-				node.set_hover_scale(1.15)
-			set_hand_visible(true)
-			_update_arrow_visibility()
-
+			request_select_dice(index)
 	elif event.button_index == MOUSE_BUTTON_RIGHT:
-		_unload_dice_card(index, is_enemy, enemy_idx)
+		request_unload_dice(index, is_enemy, enemy_idx)
 
 ## B4: 取消骰子选中并隐藏手牌（点击空白/再次点击骰子/阶段切换时调用）
 ## 设计意图：解除骰子选中是原因，手牌消失是结果
@@ -1601,11 +1642,10 @@ func _on_card_drag_ended(card: CardData, end_pos: Vector2) -> void:
 		if target is Dictionary and target.get("type") == "enemy_dice":
 			var bc = _get_battle_controller()
 			if bc and bc.state_machine.is_player_select() and has_active_dice():
-				if load_card_to_dice(card, drag_card_node):
+				var play_result: Dictionary = bc.request_play_card(card, -1, drag_card_node)
+				if play_result.get("ok", false):
 					if _awaiting_dice_target >= 0:
-						_set_dice_target(_awaiting_dice_target, target.enemy_index, target.slot_index)
-					if bc:
-						bc._update_new_flow_hud()
+						bc.request_select_target(target.enemy_index, target.slot_index)
 			else:
 				if drag_card_node and drag_card_node.has_method("reset_position"):
 					drag_card_node.reset_position()

@@ -281,7 +281,16 @@ func _on_edit_deck() -> void:
 
 ## 确认出战
 func _on_confirm() -> void:
+	request_battle_deploy()
+
+## 语义入口：出战（harness act 与 UI 点击同一条链）
+func request_battle_deploy() -> Dictionary:
+	if _confirm_btn == null or not is_instance_valid(_confirm_btn):
+		return {"ok": false, "code": "wrong_state"}
+	if _confirm_btn.disabled:
+		return {"ok": false, "code": "disabled"}
 	TransitionManager.transition(GameManager.start_battle.bind(_pending_enemies, _test_mode), _confirm_btn)
+	return {"ok": true, "code": "ok"}
 
 ## 返回地图
 func _on_back() -> void:

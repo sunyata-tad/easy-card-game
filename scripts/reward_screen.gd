@@ -52,6 +52,11 @@ func _setup_ui():
 
 ## 保存地图状态并返回地图
 func _on_return_to_map():
+	request_reward_back()
+
+## 语义入口：结算页返回地图（harness act 与 UI 点击同一条链）
+func request_reward_back() -> Dictionary:
 	SaveManager.save_map_state()
 	var cached_state = SaveManager.get_cached_map_state()
 	TransitionManager.transition(GameManager.go_to_map.bind("test_map", cached_state), _return_btn)
+	return {"ok": true, "code": "ok"}

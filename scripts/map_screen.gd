@@ -119,8 +119,12 @@ func _create_node(location_id: String, location_data: Dictionary, pos: Vector2, 
 	return btn
 
 func _on_node_pressed(location_id: String):
+	request_select_node(location_id)
+
+## 语义入口：选择地图楼层节点（harness act 与 UI 点击同一条链）
+func request_select_node(location_id: String) -> Dictionary:
 	if is_animating:
-		return
+		return {"ok": false, "code": "disabled"}
 	
 	var grid = map_controller.get_location_grid()
 	for i in grid.size():
@@ -137,7 +141,8 @@ func _on_node_pressed(location_id: String):
 			}
 			if direction_map.has(i):
 				_do_move_animation(direction_map[i])
-			break
+			return {"ok": true, "code": "ok"}
+	return {"ok": false, "code": "not_found"}
 
 func _get_center_pos() -> Vector2:
 	var container_size = node_container.size
@@ -268,7 +273,19 @@ func _update_interactables():
 		interactables_container.add_child(hbox)
 
 func _on_interactable_pressed(interactable_id: String):
+	request_select_interactable(interactable_id)
+
+## 语义入口：选中交互物（显示它的动作按钮）
+func request_select_interactable(interactable_id: String) -> Dictionary:
+	var found := false
+	for interactable in map_controller.get_interactables():
+		if interactable is Dictionary and str(interactable.get("id", "")) == interactable_id:
+			found = true
+			break
+	if not found:
+		return {"ok": false, "code": "not_found"}
 	map_controller.select_interactable(interactable_id)
+	return {"ok": true, "code": "ok"}
 
 func _on_interactable_selected(interactable_data: Dictionary):
 	location_info_panel.visible = false
@@ -310,9 +327,20 @@ func _on_interactable_deselected():
 func _on_interaction_action_pressed(interactable_id: String, action: String, btn: Button = null):
 	# 一次性消失动作：先播消失动画再执行逻辑
 	if btn and is_instance_valid(btn) and (action == "打开" or action == "休息"):
-		UIStyle.play_one_shot_disappear(btn, func(): _execute_interaction(interactable_id, action))
+		UIStyle.play_one_shot_disappear(btn, func(): request_interact(interactable_id, action))
 		return
+	request_interact(interactable_id, action)
+
+## 语义入口：执行交互物动作（战斗/打开/休息…）
+func request_interact(interactable_id: String, action: String) -> Dictionary:
+	var selected: Dictionary = map_controller.get_selected_interactable()
+	if selected.is_empty() or str(selected.get("id", "")) != interactable_id:
+		# 与 UI 一致：必须先选中交互物，动作按钮才会出现
+		return {"ok": false, "code": "wrong_state"}
+	if not (action in selected.get("interactions", [])):
+		return {"ok": false, "code": "not_found"}
 	_execute_interaction(interactable_id, action)
+	return {"ok": true, "code": "ok"}
 
 func _execute_interaction(interactable_id: String, action: String):
 	var result = map_controller.execute_interaction(interactable_id, action)
