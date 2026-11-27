@@ -1,0 +1,14 @@
+{
+  "name": "play",
+  "kind": "sfx",
+  "synth": "play",
+  "params": {
+    "dur": 0.30,
+    "base": 620,
+    "tau": 0.09,
+    "ratio2": 2.41,
+    "ratio3": 4.13,
+    "ratio4": 6.7,
+    "noise": 0.35
+  }
+}

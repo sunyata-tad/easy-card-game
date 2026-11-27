@@ -1,0 +1,11 @@
+{
+  "name": "draw",
+  "kind": "sfx",
+  "synth": "draw",
+  "params": {
+    "dur": 0.34,
+    "f0": 900,
+    "f1": 6200,
+    "tau": 0.11
+  }
+}

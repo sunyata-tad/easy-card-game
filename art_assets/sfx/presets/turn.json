@@ -1,0 +1,11 @@
+{
+  "name": "turn",
+  "kind": "sfx",
+  "synth": "turn",
+  "params": {
+    "dur": 0.55,
+    "notes": [523.25, 783.99],
+    "gap": 0.085,
+    "tau": 0.16
+  }
+}

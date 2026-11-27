@@ -1,0 +1,13 @@
+{
+  "name": "ring_burst",
+  "fx": "ring",
+  "params": {
+    "frames": 12,
+    "size": 128,
+    "r0": 0.12,
+    "r1": 0.95,
+    "width": 0.16,
+    "soft": 0.055,
+    "gain": 1.0
+  }
+}

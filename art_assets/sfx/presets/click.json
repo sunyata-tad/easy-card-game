@@ -1,0 +1,11 @@
+{
+  "name": "click",
+  "kind": "sfx",
+  "synth": "click",
+  "params": {
+    "dur": 0.05,
+    "f": 1850,
+    "tau": 0.008,
+    "ratio": 1.8
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "shine_sweep",
+  "fx": "shine",
+  "params": {
+    "frames": 10,
+    "size": 192,
+    "angle": 35,
+    "band": 0.55,
+    "soft": 0.14,
+    "feather": 0.06,
+    "gain": 1.0
+  }
+}

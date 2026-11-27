@@ -1,0 +1,15 @@
+{
+  "name": "hurt",
+  "kind": "sfx",
+  "synth": "hurt",
+  "params": {
+    "dur": 0.42,
+    "f0": 430,
+    "drop": 0.15,
+    "floor": 55,
+    "tau": 0.11,
+    "cutoff": 2600,
+    "grit": 0.8,
+    "drive": 1.7
+  }
+}

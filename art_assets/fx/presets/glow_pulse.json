@@ -1,0 +1,12 @@
+{
+  "name": "glow_pulse",
+  "fx": "glow",
+  "params": {
+    "frames": 16,
+    "size": 128,
+    "radius": 0.42,
+    "soft": 0.4,
+    "pulse": 0.55,
+    "gain": 1.0
+  }
+}
