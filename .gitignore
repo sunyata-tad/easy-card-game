@@ -21,6 +21,8 @@
 !GAME_DESIGN.md
 !PROJECT_STATE.md
 !EFFECT_HOOKS.md
+# 人类文档（台账 / 术语 / 规范 / 设计说明）
+!doc/
 
 # 源码与资源目录（目录内部全部记录，新增文件自动纳入版本控制）
 !scenes/
