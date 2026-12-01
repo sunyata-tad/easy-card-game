@@ -5,6 +5,7 @@
 #   2. AGENTS.md / doc/README.md / doc/glossary.md 里的相对 md 链接都能解析
 #   3. AGENTS.md 与 .dsh/skills/**/SKILL.md 里反引号写的项目路径存在
 #   4. 必读文档的「最后更新 / 最后验证」超过 30 天时警告
+#   5. doc/godot-mcp.md 存在时，AGENTS.md 必须链接它（新功能要进常加载层）
 #
 # 用法（项目根任意目录）：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check\check_norms.ps1
@@ -92,6 +93,19 @@ if ($exists['AGENTS.md']) {
         else {
             Add-Fail 'AGENTS.md' $readFirstLine ('「必读（3 个）」没有指向 ' + $t + ' 的相对链接') ('在「必读（3 个）」里加一行：[' + $t + '](' + $t + ') —— 一句为什么必读')
         }
+    }
+}
+
+# ---------------------------------------------------------------- 2.5 编辑器 MCP 文档入口
+$mcpDoc = Join-Root 'doc/godot-mcp.md'
+if ((Test-Path -LiteralPath $mcpDoc) -and $exists['AGENTS.md']) {
+    $mcpPattern = '\]\(\s*<?(?:\./)?doc/godot-mcp\.md(?:#[^)>]*)?>?\s*\)'
+    if ($agentsText -match $mcpPattern) {
+        Add-Pass 'AGENTS.md 链接到 doc/godot-mcp.md'
+    }
+    else {
+        $mcpLine = Find-Line $agentsLines 'gdmcp'
+        Add-Fail 'AGENTS.md' $mcpLine ('doc/godot-mcp.md 存在，但 AGENTS.md 没有链接它（新功能没进常加载层）') ('在「编辑器操作（gdmcp，可选）」里加一行：[doc/godot-mcp.md](doc/godot-mcp.md) —— 什么时候该走 gdmcp')
     }
 }
 Write-Host ''

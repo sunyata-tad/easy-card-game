@@ -20,6 +20,7 @@
 | 4 | `75537043`（本会话） | 2026-11-25 | 只建 `doc/`：会话台账 + 待解问题 + 索引 | 新建 `doc/session-log.md`、`doc/open-questions.md`、`doc/README.md`；未改代码/数据/场景，未 commit | 无 `.dsh/work` 产物（纯文档，产物即本目录） | 已完成 | 根目录旧文档未搬迁（见 open-questions 第 10 条）；`doc/` 尚未纳入 git（根白名单） |
 | 5 | `2faf5d28`（本会话） | 2026-12-01 18:34 | 把开发规范收成三件套（必读 / 术语表 / 自检脚本），并修已知文档腐烂 | 新建 `doc/glossary.md`（17 词）；`AGENTS.md` 加「必读 3 个」、与 `project.md`/`verification.md` 重复的正文改指针、删 5 个不存在的 memory 引用；新建 `tools/check/check_norms.ps1`（`pass=22 fail=0`，exit 0）；`doc/README.md` 索引 5→18 篇；`current-state.md` 修 HEAD 矛盾 + 漂移表；`coding-principles.md` 加维护回路 | `.dsh/work/T-20261201-dev-norms/`（`before/` 5 个文件 + `manifest.tsv` SHA256） | 已完成 | 检查脚本 dev-only（`tools/` 不进 git）；skill 正文未动 |
 | 6 | `2faf5d28`（本会话） | 2026-12-01 19:15 | 把 `doc/` 与规范自检脚本纳入版本库 | 隐私清理（`cleanup-list.md` 本机用户名路径 → `%TEMP%` 备份目录）；`.gitignore` 加 `!doc/`；自检脚本 `tools/check/` → `scripts/check/` 并同步改引用；`check_norms.ps1` `pass=22 fail=0`；commit（未 push，未写死 hash） | `.dsh/work/T-20261201-dev-norms/`（`before-2/` 8 个文件 + `manifest.tsv`） | 已完成 | 未 push；14743 行 WIP 未碰 |
+| 7 | `2faf5d28`（本会话） | 2026-12-01 23:52 | gdmcp 当新功能补入口（AGENTS / skills / 自检） | `AGENTS.md` 加「编辑器操作（gdmcp，可选）」3 条；`card-implementer` 检查点加「场景优先 gdmcp」；`card-game-driver` 加「编辑器 MCP（可选）」；`card-pm` 索引加 `doc/godot-mcp.md`；`check_norms.ps1` 加第 5 条检查（文档存在则 AGENTS 必须链接）；check `pass=23 fail=0` | `doc/godot-mcp.md`（前一轮已建） | 已完成 | `AGENTS.md` / `.dsh/skills` 不进 git；未 push |
 
 ## 追加模板
 
