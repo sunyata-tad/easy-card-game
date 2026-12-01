@@ -49,3 +49,24 @@ netstat -ano | Select-String ':9080\s+.*LISTENING'
 - `--headless --editor` 不传 `--mcp-server` 时不会监听 9080（本次第一次就是这样，超时 90 秒无端口）。
 - 排查插件启动看 `%APPDATA%\Godot\app_userdata\card\mcp_server.log`；那里会写 `MCP server not auto-started. Use Start button or --mcp-server flag.`。
 - `gdmcp` 是项目本地二进制，`tools/` 之外但同样不保证随仓库分发；换机器需重新放 `.gdmcp/bin/`。
+
+## 6. 安全 / 评价
+
+> 本节的**安全项来自上游 issue / PR，口碑来自 Asset Store 页面，都不是本机复现的结论**；本机只验证了第 3 节的 headless 读命令。
+
+### 安全（上游 issue #78）
+
+- 上游 issue **#78**（2026-10-02，记录时仍 open，1.0.8 受影响）：`/mcp` 默认用 `TCPServer.listen(port)` 绑**所有网卡**；`allow_remote=false` 只保护 `/cli/v1`，**不保护 `/mcp`**。
+- 默认 `auth_enabled=false` + `cors_origin="*"` 时，同网段机器或浏览器可调用全部工具（含 `OS.execute` / 执行脚本 → **任意代码执行**）。
+- 修复 PR **#73**（loopback）**未合并**。
+- 因此用法约束：
+  1. **保持 `auto_start=false`**（本项目当前配置就是这样，本次验证也没改它）；
+  2. 真要用就开 `auth_enabled=true` + 强 `auth_token`，并只从本机调用；
+  3. **不要把 9080 暴露到 LAN / 公网**（别开 `allow_remote`、别做端口转发）；
+  4. 用完按第 4 节只停自己记录的 PID。
+
+### 口碑（外部信息，2026-12-01 记录，未独立核实）
+
+- Asset Store 2 条好评：Xylvier（2026-06-24）称配合 Codex 明显改善、少幻觉；Jeff Liu（2026-11-19）。页面把它们归类为"AI / vibe coding"。
+- 约 888 star；1.0.8（2026-07-27）之后无新 release；仓库 8/3 之后无提交；19 个 open issue。
+- 结论：**功能可用，但维护不活跃、默认配置不安全**——当只读/本地工具用，别默认开。
