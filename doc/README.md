@@ -12,6 +12,7 @@
 | [session-log.md](session-log.md) | 会话管理台账：每个会话/阶段的目标、做了什么、产物、状态、未完成项 | 接手/续做前，想知道上次停在哪 |
 | [open-questions.md](open-questions.md) | 现在回答不了的问题：为什么答不了、谁拍板、影响、建议下一步 | 做决定前，避免重复讨论或拍脑袋 |
 | [owner-qa.md](owner-qa.md) | 主人可能会问的 9 个问题（大白话版） | 想快速理解门禁/驱动/存档边界时 |
+| [godot-mcp.md](godot-mcp.md) | Godot MCP / gdmcp：headless 起服务、doctor 与读命令、只按 PID 停、未验证项 | 想用 gdmcp 读脚本 / 场景 / 项目设置时 |
 | [harness-v1-design.md](harness-v1-design.md) | 测试引擎 v1 设计：确定性底座、三层省钱架构、protocol v1、用例/证据、token 账 | 讨论"要不要做测试引擎/MCP、怎么省 token"时 |
 | [seed-mechanics.md](seed-mechanics.md) | 随机种子机制：种子来源、Fisher-Yates 实测步骤、线性还是树、读档漂移、最小改动清单 | 想搞懂"同 seed 怎么复现/为什么复现不了"时 |
 | [coding-rules-ab.md](coding-rules-ab.md) | 编程规则 A/B 对照（2026-11-28）：旧规矩 vs 这套规矩的成本与收益 | 怀疑规则是不是"装饰"时 |
