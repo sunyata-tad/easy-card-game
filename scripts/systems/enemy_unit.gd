@@ -57,7 +57,9 @@ func _init(enemy_data: EnemyData):
 ## @param ignore_target_block: true 时无视格挡直接扣血
 ## @param prevent_death: true 时不会死亡（薄葬效果），保留1点血量
 ## @param source: 造成伤害的真实单位（PlayerManager / EnemyUnit）；中毒、环境、规则等没有来源时为 null
-func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: bool = false, source = null) -> int:
+## @param receipt: 本次命中独有的击杀回执；嵌套伤害不能把击杀记给外层。
+func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: bool = false, source = null, receipt: Dictionary = {}) -> int:
+	receipt["killed"] = false
 	if amount <= 0 or is_dead:
 		return 0
 	
@@ -95,13 +97,16 @@ func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: 
 	enemy_damaged.emit(actual_damage)
 
 	# 死亡判定：通过钩子链允许阻止死亡（实现"生命归零不会死亡"等效果）
-	if current_hp <= 0:
+	if current_hp <= 0 and not is_dead:
 		var death_ctx: Dictionary = {"can_die": true, "source_type": "damage"}
 		if prevent_death:
 			death_ctx["can_die"] = false
 		hook_chain.trigger(HookRegistry.HOOK_ON_BEFORE_DEATH, actual_damage, death_ctx)
+		if is_dead:
+			return actual_damage
 		if death_ctx.get("can_die", true):
 			is_dead = true
+			receipt["killed"] = true
 			clear_intent()
 			enemy_died.emit()
 		else:
@@ -150,17 +155,19 @@ func reset_block() -> void:
 	block_changed.emit(block)
 
 ## 消耗能量
-func spend_energy(amount: int) -> bool:
-	if energy < amount:
+func spend_energy(amount: int, notify: bool = true) -> bool:
+	if amount < 0 or energy < amount:
 		return false
 	energy -= amount
-	energy_changed.emit(energy, max_energy)
+	if notify:
+		energy_changed.emit(energy, max_energy)
 	return true
 
 ## 恢复能量
-func restore_energy(amount: int) -> void:
+func restore_energy(amount: int, notify: bool = true) -> void:
 	energy = mini(energy + amount, max_energy)
-	energy_changed.emit(energy, max_energy)
+	if notify:
+		energy_changed.emit(energy, max_energy)
 
 ## 回合开始恢复能量
 func regen_energy() -> void:

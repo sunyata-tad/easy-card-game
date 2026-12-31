@@ -23,7 +23,7 @@ param(
 	[string]$Godot = "",
 	[ValidateSet("compare", "write", "off")]
 	[string]$Golden = "compare",
-	[ValidateSet("all", "battle_baseline", "error_probe")]
+	[ValidateSet("all", "battle_baseline", "battle_requests", "error_probe")]
 	[string]$Case = "all",
 	[string]$OutDir = ""
 )

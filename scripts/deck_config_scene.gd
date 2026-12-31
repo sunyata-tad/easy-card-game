@@ -40,7 +40,8 @@ var _detail_tags: Label = null
 var _detail_info_box: PanelContainer = null
 var _tooltip_panels: Array = []               ## 悬浮时显示的独立关键词解释小框列表
 
-const DECK_SIZE := 9
+const DeckManager := preload("res://scripts/deck_manager.gd")
+const DECK_SIZE := DeckManager.DECK_SIZE
 const LIBRARY_COLUMNS := 4
 ## 引擎用的声明标签，不当作"词条"显示给玩家（主人：不做分类显示，靠卡面设计）
 const HIDDEN_TAGS := ["NoClash", "NoDice"]
@@ -69,8 +70,7 @@ const TAG_CN := {
 func _ready():
 	PixelScreenKit.apply_pixel_bg(self, "res://assets/draft/deck_bg_px.png")
 	card_database = GameData.card_database
-	var dm_script = load("res://scripts/deck_manager.gd")
-	deck_manager = dm_script.new()
+	deck_manager = DeckManager.new()
 	add_child(deck_manager)
 	CardPoolManager.unlock_all_cards()
 	_build_all_card_ids()
@@ -225,7 +225,8 @@ func _update_dirty_ui() -> void:
 		total += int(v)
 	if deck_count_label:
 		deck_count_label.text = "卡组 %d/%d" % [total, DECK_SIZE]
-		var col := Color(0.4, 1.0, 0.45) if total == DECK_SIZE else Color(1.0, 0.45, 0.4)
+		var valid: bool = DeckManager.validate_deck(_cards_to_array()).valid
+		var col := Color(0.4, 1.0, 0.45) if valid else Color(1.0, 0.45, 0.4)
 		deck_count_label.add_theme_color_override("font_color", col)
 
 
@@ -237,12 +238,11 @@ func _on_save() -> void:
 	var deck_name := name_input.text.strip_edges()
 	if deck_name == "":
 		deck_name = deck_manager.next_default_name()
-		name_input.text = deck_name
 	var name_err: String = deck_manager.name_error(deck_name)
 	if name_err != "":
 		_show_status(name_err, true)
 		return
-	var validation: Dictionary = deck_manager.validate_deck(_cards_to_array())
+	var validation := DeckManager.validate_deck(_cards_to_array())
 	if not validation.get("valid", false):
 		_show_status(str(validation.get("error", "卡组不合法")), true)
 		return
@@ -257,6 +257,7 @@ func _do_save(deck_name: String) -> void:
 		_show_status(str(res.get("error", "保存失败")), true)
 		return
 	_deck_id = deck_name
+	name_input.text = deck_name
 	_saved_name = deck_name
 	_saved_cards = _cards.duplicate()
 	_refresh_dropdown()
@@ -295,13 +296,13 @@ func _do_load_deck(deck_name: String) -> void:
 		_show_status("卡组「%s」读取失败" % deck_name, true)
 		_refresh_dropdown()
 		return
+	var check := DeckManager.validate_deck(data.cards, true)
+	if not check.valid:
+		_show_status(check.error, true)
+		_restore_dropdown()
+		return
 	_deck_id = deck_name
-	_cards.clear()
-	for entry in data.get("cards", []):
-		var cid := str(entry.get("card_id", ""))
-		var cnt := int(entry.get("count", 0))
-		if cid != "" and cnt > 0:
-			_cards[cid] = cnt
+	_cards = check.counts
 	_saved_name = deck_name
 	_saved_cards = _cards.duplicate()
 	name_input.text = deck_name
@@ -345,17 +346,7 @@ func _do_back() -> void:
 
 ## 把当前编辑的卡组写回 GameData.player_deck（供战斗前→战斗使用）
 func _apply_deck_to_battle() -> void:
-	var card_db = GameData.card_database
-	var deck_list: Array = []
-	var card_ids = _cards.keys()
-	_sort_card_ids(card_ids)
-	for card_id in card_ids:
-		var count = _cards[card_id]
-		for _i in range(count):
-			var card = card_db.get_card(card_id)
-			if card:
-				deck_list.append(card)
-	GameData.player_deck = deck_list
+	GameData.player_deck = card_database.create_deck(_cards_to_array())
 
 
 # ============================================================================
@@ -615,21 +606,13 @@ func _on_card_widget_input(event: InputEvent, card_id: String, is_library: bool,
 				_remove_card_from_deck(card_id)
 
 func _add_card_to_deck(card_id: String):
-	var current_count = _cards.get(card_id, 0)
-	var card = card_database.get_card(card_id)
-	if card and card.rarity == "epic" and current_count >= 1:
-		_show_status("唯一卡牌「%s」只能放入1张" % card.name, true)
+	var candidate := _cards_to_array()
+	candidate.append({"card_id": card_id, "count": 1})
+	var check := DeckManager.validate_deck(candidate, true)
+	if not check.valid:
+		_show_status(check.error, true)
 		return
-	if current_count >= deck_manager.MAX_CARD_COPIES:
-		_show_status("每张卡至多放入%d张" % deck_manager.MAX_CARD_COPIES, true)
-		return
-	var total := 0
-	for c in _cards.values():
-		total += int(c)
-	if total >= DECK_SIZE:
-		_show_status("战斗卡组最多%d张" % DECK_SIZE, true)
-		return
-	_cards[card_id] = current_count + 1
+	_cards = check.counts
 	_refresh_deck_display()
 	_refresh_library()
 	_show_status("")

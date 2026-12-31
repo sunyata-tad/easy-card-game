@@ -23,7 +23,7 @@
 |---|---|
 | 卡牌 `data/cards/*.json` | `id` 非空且与文件名一致；`type` ∈ attack/skill/power；`rarity` ∈ 五档；`target_type` ∈ self/single_enemy/single_ally/all_enemies；每个 effect 的 `effect_type` 必须在 `EffectResolver` 的注册表里（直接读 handler 字典，不手抄）；`timing` 非空时必须是 `HookRegistry` 的合法时点；`apply_buff`/`apply_debuff`/`damage_if_debuff` 的 `buff_id` 必须存在于 `data/buffs.json`；`art` 非空时必须存在（只警告） |
 | 物品 `data/items/*.json` | `id` 与文件名一致；`max_stack >= 1`；`actions` 是数组且每项有 `id`/`label`/`enabled`（`enabled` 必须是布尔） |
-| 敌人 `data/enemies/*.json` | `id` 与文件名一致；`speed_min`/`speed_max` 在 1..99 且 `min <= max`；`slots >= 1`；`deck` 写成数组时每项 `card_id` 必须在卡牌表里（现在写的是预设名 `basic`，跳过） |
+| 敌人 `data/enemies/*.json` | `id` 与文件名一致；`speed_min`/`speed_max` 在 1..99 且 `min <= max`；`slots >= 1`；`deck` 写成数组时检查卡牌 ID 和 `count >= 1`，预设名跳过 |
 | 被动 `data/passives/*.json` | `id` 与文件名一致；`hooks` 是非空数组；每条 `hook` 必须是 `HookRegistry` 的已知钩子/时点；`effect` 必须在 `BuffEffects.get_effect_names()` 里（直接读注册表，不手抄） |
 | 掉落 `data/drops.json` | 每个 `item_id` 必须在物品表里；结构（敌人 → 数组 → 对象）合法 |
 | 等级表 `data/level_rewards.json` | 结构合法：`default`/`levels` 是对象、`levels` 的键是整数等级；**不校验奖励内容** |
@@ -45,5 +45,5 @@ drops.json 敌人 哥布林 第 1 项：item_id '金币' 不在 data/items/ 里
 
 - **`_` 开头的 JSON 当模板跳过**（如 `data/cards/_模板_卡牌名.json`，它的 id 故意叫"模板示例"），只出一条 warning。
 - **缺美术只算 warning**：`assets/` 会被清理重建，不能因此判数据错。
-- **敌人 `deck` 现在是预设名**（`"basic"`），不是卡牌 id 列表；等改成数组后校验才生效。
+- 2026-12-31：敌人 `deck` 既有预设也有专属数组（见 [腐化法师](framework-gaps.md)）。载入检查不替代 AI 选牌时对 `NoDice` 的拒绝，也不等同于玩家出战校验。
 - 校验只看 `data/cards/`、`data/items/`、`data/enemies/`、`data/passives/` 四个目录；`data/cards_draft/` 是草稿，不校验。

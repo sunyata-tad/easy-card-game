@@ -548,7 +548,7 @@ func _on_mouse_exited():
 
 ## 判断卡牌是否需要选择目标（single_enemy 或 single_ally 类型）
 func _needs_target() -> bool:
-	if card_data == null:
+	if card_data == null or card_data.is_no_dice():
 		return false
 	var target_type = card_data.target_type
 	return target_type == "single_enemy" or target_type == "single_ally"

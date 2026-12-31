@@ -12,7 +12,10 @@
 	"treated_as": [],
 	"effects": [
 		{
-			"effect_type": "intent_damage"
+			"effect_type": "intent_damage",
+			"value": 10,
+			"lost_hp_ratio": 0.5,
+			"self_damage": 10
 		}
 	],
 	"art": "res://assets/cards/card_杀意_art.png",

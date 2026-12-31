@@ -20,12 +20,16 @@
 class_name EnemyAI
 extends RefCounted
 
+static func can_choose(card: CardData, enemy: EnemyUnit) -> bool:
+	return card != null and not card.is_no_dice() and card.can_play(enemy)
+
 ## 为敌人决定每个槽位的出牌
 ## 返回数组：[{card, target, target_dice, slot_index}, ...]
 ## @param enemy_idx: 敌人在 enemies 数组中的索引（用于目标骰子全局分布偏移）
 func decide_plays(enemy: EnemyUnit, enemy_idx: int, card_system: CardSystem, player_manager: PlayerManager, enemies: Array) -> Array:
 	var plays: Array = []
-	var hand = card_system.get_hand()
+	# 只过滤候选副本，不从敌人手牌或卡组删除 NoDice。
+	var hand := card_system.get_hand()
 	if hand.is_empty():
 		return plays
 	var available_energy = enemy.energy
@@ -40,6 +44,9 @@ func decide_plays(enemy: EnemyUnit, enemy_idx: int, card_system: CardSystem, pla
 		var card = _pick_card(enemy, hand, available_energy, slot_index)
 		if card == null:
 			break
+		if not can_choose(card, enemy) or not hand.has(card) or card.cost > available_energy:
+			push_warning("EnemyAI: 拒绝非法选牌")
+			continue
 		# 3. 选目标（仅 single_enemy 攻击卡需要指向玩家骰子）
 		var target_info = _pick_target(card, enemy, enemy_idx, slot_index, player_manager, enemies)
 		plays.append({"card": card, "target": target_info.target, "target_dice": target_info.target_dice, "slot_index": slot_index})
@@ -58,16 +65,16 @@ func _can_play(enemy: EnemyUnit, slot_index: int) -> bool:
 
 ## 选牌（钩子点：HOOK_AI_PICK_CARD_OVERRIDE / HOOK_AI_CARD_WEIGHT）
 func _pick_card(enemy: EnemyUnit, hand: Array, available_energy: int, slot_index: int) -> CardData:
-	# 先查 override 钩子（强制选牌：下回合必出 X 等）
-	var override_ctx: Dictionary = {"enemy": enemy, "hand": hand, "available_energy": available_energy, "slot_index": slot_index}
+	# 强制与加权选择共用同一候选集。钩子拿到的是快照，不能往候选里塞牌。
+	var candidates := hand.filter(func(card): return can_choose(card, enemy))
+	var override_ctx: Dictionary = {"enemy": enemy, "hand": candidates.duplicate(), "available_energy": available_energy, "slot_index": slot_index}
 	var forced = enemy.hook_chain.trigger(HookRegistry.HOOK_AI_PICK_CARD_OVERRIDE, null, override_ctx)
-	if forced is CardData and hand.has(forced) and forced.cost <= available_energy:
-		return forced
-	# 通用：从能量够的牌里按权重抽样（无钩子时退化为均匀随机）
 	var affordable: Array = []
-	for card in hand:
+	for card in candidates:
 		if card.cost <= available_energy:
 			affordable.append(card)
+	if forced is CardData and affordable.has(forced):
+		return forced
 	if affordable.is_empty():
 		return null
 	var weights: Array = []

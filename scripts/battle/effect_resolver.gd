@@ -2,10 +2,9 @@
 ## 这是卡牌效果系统的核心，所有卡牌效果的最终执行都经过这个类。
 ##
 ## ========== 可扩展架构说明 ==========
-## 效果处理器采用"字典注册模式"：effect_type → 处理函数的映射表。
+## 效果处理器采用"字典注册模式"：effect_type → 执行器或攻击描述器。
 ## - 内置效果在 _init() 中通过 _register_default_handlers() 注册
-## - 新增效果只需写一个签名为 func(effect: Dictionary, source, target) -> Dictionary 的函数，
-##   然后调用 register_effect_handler("新效果名", 处理函数) 即可，无需修改 resolve_effect()
+## - 普通效果用 register_effect_handler；需要参与拼点的攻击用 register_attack_handler。
 ## - 处理器可通过注册表互相调用，实现"复合效果"（如"先施加力量buff，再造成基于力量的伤害"）
 ##
 ## 旧版使用 match 硬编码分发，现已改为查表分发，向后兼容所有现有卡牌。
@@ -15,21 +14,21 @@ class_name EffectResolver
 const TimingBusScript := preload("res://scripts/effects/timing_bus.gd")
 ## 伤害来源三态（ctx 的 {source, source_kind}）
 const DamageSource := preload("res://scripts/effects/damage_source.gd")
+const CardSelection := preload("res://scripts/battle/card_selection.gd")
+const AttackEffects := preload("res://scripts/battle/attack_effects.gd")
 
 var card_database: CardDatabase         ## 卡牌数据库，用于根据卡牌 id 创建卡牌实例
 var card_system: CardSystem = null      ## 卡牌系统引用，用于抽牌/弃牌/消耗等操作
-var ui_controller = null                ## UI 控制器引用（供需要选择界面的效果使用，如逆流）
+var selection := CardSelection.new()
 var battle_controller = null            ## 战斗控制器引用（由 battle_controller 设置），供"下回合结算队列"等流程注入点使用
 var pending_plays: Array = []           ## 待结算出牌列表引用（由 battle_controller 设置），用于推断敌人意图
 var _temp_hook_ids: Array = []          ## 临时攻击力钩子的 id 列表，用于清理
 
-## 效果处理器注册表：{ "effect_type": Callable }
-## Callable 签名为 func(effect: Dictionary, source, target) -> Dictionary
+## 唯一注册表，普通执行与只读预览都按 effect_type 查这里。
 var _handlers: Dictionary = {}
+var _hit_depth := 0
 
-## [未连接] 效果结算完成通知。若已连接接收方，请删除此标记注释。
-signal effect_resolved(effect_type: int, result: Dictionary)  ## 效果结算完成
-## [未连接] 造成伤害通知。若已连接接收方，请删除此标记注释。
+signal effect_resolved(effect_type: String, result: Dictionary)
 signal damage_dealt(target, amount: int)    ## 造成了伤害
 signal block_gained(target, amount: int)    ## 获得了格挡
 signal healing_done(target, amount: int)    ## 完成了治疗
@@ -56,7 +55,23 @@ func _init():
 ##           resolver.resolve_effect({"effect_type": "apply_debuff", "buff_id": "vulnerable", "value": e.get("value", 1)}, s, enemy)
 ##       return {"success": true, "value": e.get("value", 0)})
 func register_effect_handler(effect_type: String, handler: Callable) -> void:
-	_handlers[effect_type] = handler
+	_handlers[effect_type] = {"execute": handler}
+
+func register_attack_handler(effect_type: String, describe: Callable, on_single: Callable = Callable()) -> void:
+	_handlers[effect_type] = {"describe": describe, "on_single": on_single}
+
+## 预演发生在切换 current_timing 之前，按即将进入的分支判断，不调度、不执行。
+func describe_attack(effect: Dictionary, source, target, clash: bool = false) -> Dictionary:
+	var entry: Dictionary = _handlers.get(effect.get("effect_type"), {})
+	if not entry.has("describe"):
+		return {}
+	var phase := HookRegistry.TIMING_CLASH_MAIN if clash else HookRegistry.TIMING_PLAY_MAIN
+	if not _deferred_timing(effect, phase).is_empty():
+		return {"deferred": true}
+	return _describe(entry, _with_base_value(effect, source), source, target, clash)
+
+func _describe(entry: Dictionary, effect: Dictionary, source, target, clash: bool) -> Dictionary:
+	return entry.describe.call(effect, {"source": source, "target": target, "clash": clash, "pending_plays": pending_plays})
 
 ## 检查是否存在指定类型的效果处理器
 func has_handler(effect_type: String) -> bool:
@@ -71,8 +86,24 @@ func get_registered_effect_types() -> Array:
 func resolve_effects(effects: Array, source, target = null) -> Array:
 	var results: Array = []
 	for e in effects:
-		results.append(resolve_effect(e, source, target))
+		var result := resolve_effect(e, source, target)
+		results.append(result)
+		if result.get("pending", false):
+			await pending_effect_completed
+			var tail: Array = result.get("pending_after", [])
+			if not tail.is_empty():
+				await resolve_effects(tail, source, target)
 	return results
+
+func _deferred_timing(effect: Dictionary, phase: String, report_invalid: bool = false) -> String:
+	var declared := str(effect.get("timing", ""))
+	if declared.is_empty() or declared == phase:
+		return ""
+	if HookRegistry.is_known_timing(declared):
+		return declared
+	if report_invalid:
+		push_error("EffectResolver: 非法 timing '%s'（effect=%s），合法值见 doc/battle-rules.md §6.4" % [declared, effect.get("effect_type", "")])
+	return ""
 
 ## 解析单个效果（核心分发逻辑）
 ## timing 字段（§6.4 / §6.6）：
@@ -81,11 +112,8 @@ func resolve_effects(effects: Array, source, target = null) -> Array:
 ##   写了非法值 → push_error（仍按当前结算执行，不静默通过）
 func resolve_effect(effect: Dictionary, source, target = null) -> Dictionary:
 	var effect_type_str = str(effect.get("effect_type", ""))
-	var declared := str(effect.get("timing", ""))
-	if not declared.is_empty() and not HookRegistry.is_known_timing(declared):
-		push_error("EffectResolver: 非法 timing '%s'（effect=%s），合法值见 doc/battle-rules.md §6.4" % [declared, effect_type_str])
-		declared = ""
-	if not declared.is_empty() and declared != current_timing:
+	var declared := _deferred_timing(effect, current_timing, true)
+	if not declared.is_empty():
 		return _defer_effect_to_timing(declared, effect, source, target)
 	return _execute_effect(effect, effect_type_str, source, target)
 
@@ -111,15 +139,13 @@ var _chain_depth: int = 0
 func get_chain_depth() -> int:
 	return _chain_depth
 
-## 取一个 effect 的声明值（含 base_stat 修正：如 base_stat="strength" → 基值 + 力量层数）
-## 纯读、不改状态：结算预演（settle_preview.gd）靠它拿到和真实执行同一个基值口径。
-func base_value_for(effect: Dictionary, source) -> int:
-	var value := int(effect.get("value", 0))
-	if str(effect.get("base_stat", "")) != "strength":
-		return value
-	if not (source is PlayerManager):
-		return value
-	return value + int(source.get_strength() * float(effect.get("multiplier", 1.0)))
+## 修正只属于这次执行，不能写回牌上的 effect，否则回收再打会重复叠加。
+func _with_base_value(effect: Dictionary, source) -> Dictionary:
+	if effect.get("base_stat", "") != "strength" or not source is PlayerManager:
+		return effect
+	var resolved := effect.duplicate()
+	resolved["value"] = int(effect.get("value", 0)) + int(source.get_strength() * float(effect.get("multiplier", 1.0)))
+	return resolved
 
 ## 效果处理本体（不含深度计数）
 ## base_stat 字段允许效果值基于玩家属性（力量/敏捷）来计算
@@ -127,20 +153,30 @@ func _execute_effect_body(effect: Dictionary, effect_type_str: String, source, t
 	var value = effect.get("value", 0)
 	var result: Dictionary = {"success": false, "value": 0}
 
-	# 如果效果配置了 base_stat，则从源单位获取对应属性并乘以 multiplier 加到 value 上
-	# 例如 base_stat="strength" multiplier=1.0 表示"基于力量值的伤害"
-	var base_stat = effect.get("base_stat", "")
-	if base_stat != "":
-		# 写回 effect 字典，确保闭包通过 effect.get("value") 能拿到修正后的值
-		effect["value"] = base_value_for(effect, source)
+	effect = _with_base_value(effect, source)
 
 	# 时点 effect.pre：某个 effect 开始前（§6.1）
 	var chain = _get_hook_chain(source)
 	HookRegistry.trigger_timing(chain, HookRegistry.TIMING_EFFECT_PRE, value, {
 		"effect_type": effect_type_str, "effect": effect, "target": target})
-	# 查表分发：所有处理器统一签名为 func(effect: Dictionary, source, target) -> Dictionary
-	if _handlers.has(effect_type_str):
-		result = _handlers[effect_type_str].call(effect, source, target)
+	var entry: Dictionary = _handlers.get(effect_type_str, {})
+	if entry.has("describe"):
+		var attack := _describe(entry, effect, source, target, false)
+		if attack.base >= 0:
+			result = _resolve_damage(attack, source, target)
+			if result.success:
+				var after: Array = attack.get("after", [])
+				for i in after.size():
+					var step := resolve_effect(after[i], source, target)
+					if step.get("pending", false):
+						# 只有外层序列等待完成信号；先恢复内层未执行的部分，再继续本张牌。
+						result["pending"] = true
+						result["pending_after"] = step.get("pending_after", []) + after.slice(i + 1)
+						break
+				if entry.on_single.is_valid():
+					result = entry.on_single.call(effect, source, target, result)
+	elif entry.has("execute"):
+		result = entry.execute.call(effect, source, target)
 	else:
 		push_warning("EffectResolver: Unknown effect type: " + effect_type_str)
 
@@ -192,13 +228,18 @@ func _get_hook_chain(source) -> HookChain:
 ## 结算伤害效果
 ## 攻击侧拆成两段，单张出牌和拼点差值共用同一条链，避免两条路径算出不同结果：
 ##   compute_attack_damage()（只算不扣）→ apply_attack_damage()（命中落地）
-func _resolve_damage(base_damage: int, source, target) -> Dictionary:
+func _resolve_damage(attack: Dictionary, source, target) -> Dictionary:
 	if target == null:
 		return {"success": false, "value": 0}
-	var ctx: Dictionary = {}
-	var final_dmg = compute_attack_damage(base_damage, source, target, ctx)
+	var ctx: Dictionary = attack.get("hit", {})
+	var final_dmg := compute_attack_damage(attack.base, source, target, ctx)
 	apply_attack_damage(final_dmg, source, target, ctx)
+	if ctx.get("killed", false) and ctx.has("max_hp_gain"):
+		return {"success": true, "value": final_dmg, "killed": true, "max_hp_gain": ctx.max_hp_gain}
 	return {"success": true, "value": final_dmg, "target": target}
+
+func is_applying_hit() -> bool:
+	return _hit_depth > 0
 
 ## 只算不扣：跑完整攻击侧管线（on_attack_start → calc_base → calc_mult → calc_add → calc_final）
 ## 返回"结算好的伤害数字"。**不扣血、不触发 on_attack_hit / on_attack_end**（拼点 §5.2b 用）
@@ -225,86 +266,37 @@ func compute_attack_damage(base: int, source, target, ctx: Dictionary = {}) -> i
 ## 伤害落地：触发命中链 → 目标 take_damage（护甲会挡、易伤会乘）→ 击杀钩子 → 攻击结束 → 通知
 ## 单张出牌与拼点差值（§5.2d）都走这里；返回目标实际承受的伤害
 func apply_attack_damage(amount: int, source, target, ctx: Dictionary = {}) -> int:
-	if target == null or amount <= 0:
+	if not (target is EnemyUnit or target is PlayerManager) or amount <= 0:
 		return 0
 	var hc = _get_hook_chain(source)
 	# 攻击链 ctx 一律带 source/target（拼点差值路径也要有，见 doc/passives.md §7.3）
 	ctx["source"] = source
 	ctx["target"] = target
 	ctx["source_kind"] = DamageSource.kind(source)
+	_hit_depth += 1
 	if hc:
 		ctx["hit_index"] = 0
 		hc.trigger(HookRegistry.HOOK_ON_ATTACK_HIT, amount, ctx)
 	var actual := 0
+	var receipt := {}
 	if target is EnemyUnit:
-		actual = target.take_damage(amount, bool(ctx.get("ignore_block", false)), bool(ctx.get("prevent_target_death", false)), source)
-		# 实际造成伤害之后（护甲全挡住 = 0，不触发；被对拼抵消 = 0，也不触发）
-		if actual > 0 and hc:
-			hc.trigger(HookRegistry.HOOK_ON_DAMAGE_DEALT, actual, {"target": target, "source": source, "source_kind": DamageSource.kind(source), "amount": actual})
-		if target.is_dead and hc:
-			hc.trigger(HookRegistry.HOOK_ON_KILL_ENEMY, amount, ctx)
-	elif target is PlayerManager:
-		actual = target.take_damage(amount, source)
-		if actual > 0 and hc:
-			hc.trigger(HookRegistry.HOOK_ON_DAMAGE_DEALT, actual, {"target": target, "source": source, "source_kind": DamageSource.kind(source), "amount": actual})
+		actual = target.take_damage(amount, bool(ctx.get("ignore_block", false)),
+			bool(ctx.get("prevent_target_death", false)), source, receipt)
 	else:
-		return 0
+		actual = target.take_damage(amount, source)
+	# 只认这次 take_damage 的死亡回执；后续扣血反应里的另一次攻击可能抢先击杀。
+	ctx["killed"] = receipt.get("killed", false)
 	if hc:
+		if actual > 0:
+			hc.trigger(HookRegistry.HOOK_ON_DAMAGE_DEALT, actual, {"target": target, "source": source, "source_kind": DamageSource.kind(source), "amount": actual})
+		if ctx.killed:
+			hc.trigger(HookRegistry.HOOK_ON_KILL_ENEMY, amount, ctx)
 		hc.trigger(HookRegistry.HOOK_ON_ATTACK_END, 0, ctx)
+	_hit_depth -= 1
 	damage_dealt.emit(target, amount)
 	# 时点 damage.post：命中之后（§6.1）
 	HookRegistry.trigger_timing(hc, HookRegistry.TIMING_DAMAGE_POST, actual, {"source": source, "target": target, "amount": amount, "actual": actual})
 	return actual
-
-## 拼点用的"伤害类效果"（§5.2b）：不只是 effect_type == "damage"，
-## 条件伤害/附带晕眩/斩杀增上限/契约/意图伤害 这些也都有基础伤害数值，都要参与相减。
-const CLASH_DAMAGE_EFFECT_TYPES: Array = [
-	"damage", "damage_if_debuff", "damage_if_kill_max_hp", "damage_and_stun_intent", "contract", "intent_damage",
-]
-
-## 取卡牌"第一个伤害类效果"的拼点伤害基数（§5.2b）；含 base_stat 修正（算法同 resolve_effect）。
-## **条件伤害先判条件**：条件不满足 = 这张牌不发起攻击，返回 -1（后续伤害加成不会把 0 变成正数）。
-func first_damage_base(card, source, target = null) -> int:
-	if card == null:
-		return -1
-	for e in card.effects:
-		var et := str(e.get("effect_type", ""))
-		if not CLASH_DAMAGE_EFFECT_TYPES.has(et):
-			continue
-		if et == "damage_if_debuff":
-			# 目标没有指定减益 → 条件不满足，这张牌根本不该发起攻击（0 也不会被加成成非 0）
-			var buff_id := str(e.get("buff_id", ""))
-			var has_debuff := false
-			if target != null and target.get("buff_manager") != null:
-				has_debuff = target.buff_manager.has_buff(buff_id)
-			if not has_debuff:
-				return -1
-			var total := int(e.get("value", 0)) + int(e.get("bonus_value", 0))
-			if str(e.get("base_stat", "")) == "strength" and source is PlayerManager:
-				total += int(source.get_strength() * float(e.get("multiplier", 1.0)))
-			return total
-		if et == "intent_damage":
-			# 数值与 _resolve_intent_damage 一致：意图含攻击 → 10；否则 已损生命×0.5+10
-			if target is EnemyUnit and _enemy_intent_has_attack(target):
-				return 10
-			if target is EnemyUnit:
-				return int((target.max_hp - target.current_hp) * 0.5) + 10
-			return -1
-		var value = int(e.get("value", 0))
-		if str(e.get("base_stat", "")) == "strength" and source is PlayerManager:
-			value += int(source.get_strength() * float(e.get("multiplier", 1.0)))
-		return value
-	return -1
-
-## 条件伤害：目标拥有指定减益（buff_id）时附加额外伤害（减益利用，如"压制"对易伤目标增伤）
-func _resolve_damage_if_debuff(effect: Dictionary, source, target) -> Dictionary:
-	var buff_id = effect.get("buff_id", "")
-	var base = effect.get("value", 0)
-	var bonus = effect.get("bonus_value", 0)
-	var total = base
-	if target and target.buff_manager and target.buff_manager.has_buff(buff_id):
-		total = base + bonus
-	return _resolve_damage(total, source, target)
 
 ## 结算格挡效果（出牌者获得格挡值，受 block_mult 倍率影响）
 ## 护甲是防御属性，始终加给 source（出牌者自己），而非 target
@@ -347,7 +339,7 @@ func _resolve_temp_damage_boost(value: int, source) -> Dictionary:
 	if source is PlayerManager:
 		var hook_id = "temp_atk_%d" % _temp_hook_ids.size()
 		source.hook_chain.register(HookRegistry.HOOK_CALC_BASE, func(v, _c): return v + value, 5, hook_id,
-			{"label": "临时增伤", "kind": "other", "effect": "基础伤害+%d" % value})
+			{"label": "临时增伤", "kind": "other", "effect": "基础伤害+%d" % value}, true)
 		_temp_hook_ids.append(hook_id)
 		return {"success": true, "value": value}
 	return {"success": false, "value": 0}
@@ -502,89 +494,37 @@ func _resolve_swap_draw_discard(source) -> Dictionary:
 		return {"success": true, "value": 1}
 	return {"success": false, "value": 0}
 
-## 契约：造成伤害；若击杀敌人 → 生命永久上限-1（走 increase_max_hp，触发 max_hp_changed 信号）
-func _resolve_contract(effect: Dictionary, source, target) -> Dictionary:
-	var value = effect.get("value", 0)
-	if target is EnemyUnit:
-		var result = _resolve_damage(value, source, target)
-		if target.is_dead and source is PlayerManager:
-			source.increase_max_hp(-1)
-			if GameData:
-				GameData.player_max_hp = source.max_hp
-				if GameData.player_current_hp > source.max_hp:
-					GameData.player_current_hp = source.max_hp
-			return {"success": true, "value": result.get("value", 0), "killed": true}
-		return result
-	return {"success": false, "value": 0}
-
 ## 逆流：选5张手牌回抽牌堆（顶部）+ 从牌库选择至多3张回手。
 ## 新牌堆模型：无墓地，改为从牌库选牌回手。
-## 出牌条件（生命<最大10%）由 play_card 拦截，此处只做效果。
+## 出牌条件由战斗规划校验；两次选择都只接受对应牌区的实例。
 func _resolve_flow_reversal(effect: Dictionary, source) -> Dictionary:
-	if ui_controller == null or card_system == null:
+	if card_system == null or card_system.hand.size() < 5:
 		return {"success": false, "value": 0}
-	var cs = card_system
-	if cs.hand.size() < 5:
-		pending_effect_completed.emit()
+	if not selection.open("逆流：选择 5 张手牌回到牌库", card_system.hand, 5, 5, _flow_step_hand_to_draw):
 		return {"success": false, "value": 0}
-	ui_controller.enter_card_select_mode(
-		"逆流：选择 5 张手牌回到牌库", 5, 5,
-		func(selected: Array) -> void:
-			_flow_step_hand_to_draw(selected, cs)
-	)
-	return {"success": true, "value": 0, "pending": true}
+	return {"success": true, "value": 0, "pending": selection.is_active()}
 
-func _flow_step_hand_to_draw(selected: Array, cs: CardSystem) -> void:
+func _flow_step_hand_to_draw(selected: Array) -> void:
 	if selected.is_empty():
 		pending_effect_completed.emit()
-		return  # 取消：效果作废
+		return
 	for card in selected:
-		cs.move_hand_to_draw_pile(card, true)
-	# 新模型：从牌库选择至多3张回手（替代旧的从墓地选择）
-	var draw_pile: Array = cs.draw_pile
+		card_system.move_hand_to_draw_pile(card, true)
+	var draw_pile: Array = card_system.draw_pile
 	if draw_pile.size() <= 3:
-		for card in draw_pile.duplicate():
-			cs.draw_pile.erase(card)
-			cs.hand.append(card)
-			cs.card_drawn.emit(card)
-		cs.hand_changed.emit(cs.hand)
-		cs._emit_deck_count()
+		_flow_step_draw_to_hand(draw_pile.duplicate())
+	elif not selection.open("逆流：从牌库选择至多 3 张回手", draw_pile, 1, 3, _flow_step_draw_to_hand):
 		pending_effect_completed.emit()
-	elif draw_pile.size() > 3:
-		ui_controller.enter_card_select_mode(
-			"逆流：从牌库选择至多 3 张回手", 1, 3,
-			func(selected2: Array) -> void:
-				for card in selected2:
-					if cs.draw_pile.has(card):
-						cs.draw_pile.erase(card)
-						cs.hand.append(card)
-						cs.card_drawn.emit(card)
-				cs.hand_changed.emit(cs.hand)
-				cs._emit_deck_count()
-				pending_effect_completed.emit()
-		)
 
-## 杀意：根据敌人意图条件造成不同伤害
-func _resolve_intent_damage(_effect: Dictionary, source, target) -> Dictionary:
-	if not (source is PlayerManager and target is EnemyUnit):
+func _flow_step_draw_to_hand(selected: Array) -> void:
+	card_system.draw_selected(selected)
+	pending_effect_completed.emit()
+
+## 自伤是受击，不是支付生命，也不再发起一次对敌攻击。
+func _resolve_self_damage(effect: Dictionary, source, _target) -> Dictionary:
+	if not source is PlayerManager:
 		return {"success": false, "value": 0}
-	if _enemy_intent_has_attack(target):
-		_resolve_damage(10, source, target)
-		source.take_damage(10, source)   # 卡牌自伤：来源就是打出者
-		return {"success": true, "value": 10}
-	else:
-		var lost_hp = target.max_hp - target.current_hp
-		var damage = int(lost_hp * 0.5) + 10
-		return _resolve_damage(damage, source, target)
-
-## 判断敌人本回合意图是否含攻击卡（从待结算出牌中推断）
-func _enemy_intent_has_attack(enemy) -> bool:
-	for play in pending_plays:
-		if play.get("source", null) == enemy:
-			var card = play.get("card", null)
-			if card != null and card.type == "attack":
-				return true
-	return false
+	return {"success": true, "value": source.take_damage(int(effect.get("value", 0)), source)}
 
 ## 移除指定 buff
 func _resolve_remove_buff(effect: Dictionary, target) -> Dictionary:
@@ -606,9 +546,7 @@ func _resolve_search_draw_damage_attack(_effect: Dictionary, source) -> Dictiona
 	for i in range(card_system.draw_pile.size()):
 		var card = card_system.draw_pile[i]
 		if card.type == "attack" and _has_damage_effect(card):
-			card_system.draw_pile.remove_at(i)
-			card_system.add_to_hand(card.duplicate())
-			card_system._emit_deck_count()
+			card_system.draw_selected([card], true)
 			return {"success": true, "value": 1}
 	return {"success": false, "value": 0}
 
@@ -618,28 +556,9 @@ func _has_damage_effect(card: CardData) -> bool:
 			return true
 	return false
 
-## 贪食：造成伤害，若杀死敌人，增加最大生命值（走 increase_max_hp，触发 max_hp_changed 信号）
-func _resolve_damage_if_kill_max_hp(effect: Dictionary, source, target) -> Dictionary:
-	var damage = effect.get("value", 0)
-	var max_hp_gain = effect.get("max_hp_gain", 0)
-	if target is EnemyUnit:
-		var result = _resolve_damage(damage, source, target)
-		if target.is_dead and source is PlayerManager:
-			source.increase_max_hp(max_hp_gain)
-			if GameData:
-				GameData.player_max_hp = source.max_hp
-				GameData.player_current_hp = source.current_hp
-			return {"success": true, "value": result.get("value", 0), "killed": true, "max_hp_gain": max_hp_gain}
-		return result
-	return {"success": false, "value": 0}
-
 ## 截除：造成伤害，若敌人意图不含攻击，将意图变为晕眩
-func _resolve_damage_and_stun_intent(effect: Dictionary, source, target) -> Dictionary:
-	var damage = effect.get("value", 0)
-	if not (source is PlayerManager and target is EnemyUnit):
-		return {"success": false, "value": 0}
-	var result = _resolve_damage(damage, source, target)
-	if not _enemy_intent_has_attack(target):
+func _after_stun_intent(_effect: Dictionary, _source, target, result: Dictionary) -> Dictionary:
+	if not AttackEffects.has_attack(target, pending_plays):
 		var stun_buff = _create_buff_from_id("stun", 1)
 		if stun_buff:
 			target.apply_buff(stun_buff)
@@ -667,19 +586,15 @@ func _create_buff_from_id(buff_id: String, stacks: int = 1) -> BuffData:
 
 ## ========== 默认处理器注册 ==========
 ## 将所有内置效果注册到 _handlers 字典。
-## 新增效果时只需在此函数中添加一行 register_effect_handler() 调用，无需修改 resolve_effect()。
-##
-## 处理器函数签名分两种：
-## 1. 旧版（2-3参数）：func(value, source[, target]) -> Dictionary  — 仅接收 value 和 source/target
-## 2. 新版（3+参数）：func(effect: Dictionary, source, target) -> Dictionary — 接收完整 effect 字典
-##    新版推荐，因为可以读取 effect 中的任何自定义字段（如 buff_id、card_id、target_tag 等）
+## 新攻击的条件和基值只在描述器写一次，见 doc/architecture.md §7。
 func _register_default_handlers() -> void:
-	## 所有处理器通过闭包统一签名为 func(effect: Dictionary, source, target) -> Dictionary
-	## 闭包内部负责从 effect 中提取 value，并用正确的参数数量调用旧版处理函数
-
-	# === 战斗效果（value, source, target） ===
-	register_effect_handler("damage", func(e, s, t): return _resolve_damage(e.get("value", 0), s, t))
-	register_effect_handler("damage_if_debuff", func(e, s, t): return _resolve_damage_if_debuff(e, s, t))
+	register_attack_handler("damage", AttackEffects.direct)
+	register_attack_handler("damage_if_debuff", AttackEffects.with_debuff)
+	register_attack_handler("intent_damage", AttackEffects.by_intent)
+	register_attack_handler("damage_if_kill_max_hp", AttackEffects.on_kill_max_hp)
+	register_attack_handler("contract", AttackEffects.on_kill_max_hp.bind(-1)) # 旧存档的效果名
+	register_attack_handler("damage_and_stun_intent", AttackEffects.player_attack, _after_stun_intent)
+	register_effect_handler("self_damage", _resolve_self_damage)
 	register_effect_handler("block",  func(e, s, t): return _resolve_block(e.get("value", 0), s, t))
 	register_effect_handler("heal",   func(e, s, t): return _resolve_heal(e.get("value", 0), s, t))
 
@@ -713,31 +628,8 @@ func _register_default_handlers() -> void:
 	# === 新机制（2026-08-12 卡牌） ===
 	register_effect_handler("pay_life",          func(e, s, _t): return _resolve_pay_life(e.get("value", 0), s))
 	register_effect_handler("swap_draw_discard", func(_e, s, _t): return _resolve_swap_draw_discard(s))
-	register_effect_handler("contract",          func(e, s, t): return _resolve_contract(e, s, t))
 	register_effect_handler("flow_reversal",     func(e, s, _t): return _resolve_flow_reversal(e, s))
-	register_effect_handler("intent_damage",     func(e, s, t): return _resolve_intent_damage(e, s, t))
 	register_effect_handler("remove_buff",       func(e, _s, t): return _resolve_remove_buff(e, t))
 
 	# === 新卡牌效果（2026-10-16） ===
 	register_effect_handler("search_draw_damage_attack", func(e, s, _t): return _resolve_search_draw_damage_attack(e, s))
-	register_effect_handler("damage_if_kill_max_hp",     func(e, s, t): return _resolve_damage_if_kill_max_hp(e, s, t))
-	register_effect_handler("damage_and_stun_intent",    func(e, s, t): return _resolve_damage_and_stun_intent(e, s, t))
-
-	## ========== 扩展指南 ==========
-	## 在此处添加你的自定义效果处理器，示例：
-	##
-	##   # 复合效果：对全体敌人造成伤害
-	##   register_effect_handler("aoe_damage", func(effect: Dictionary, source, _target) -> Dictionary:
-	##       var total = 0
-	##       for enemy in source.get("enemy_system", {}).get_alive_enemies() if source.has_method("get"):
-	##           pass  # 需要从外部传入 enemy_system 引用
-	##       return {"success": false, "value": 0}
-	##   )
-	##
-	##   # 基于当前格挡值造成伤害的反击
-	##   register_effect_handler("block_bash", func(effect: Dictionary, source, target) -> Dictionary:
-	##       if not (source is PlayerManager and target is EnemyUnit):
-	##           return {"success": false, "value": 0}
-	##       var block_damage = source.block
-	##       return resolve_effect({"effect_type": "damage", "value": block_damage}, source, target)
-	##   )

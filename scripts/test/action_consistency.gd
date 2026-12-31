@@ -70,7 +70,7 @@ func _run_path(kind: String) -> Array:
 		_step_end_turn(kind)
 		if not await _wait_battle_state("PLAYER_SELECT", WAIT_FRAMES):
 			print("[consistency] FAIL path=%s turn=%d no PLAYER_SELECT" % [kind, turn + 1])
-			return snaps
+			return []
 		await _frames(30)
 		snaps.append(_snapshot())
 		# 2) 选骰 → 出斩击 → 选目标
@@ -79,17 +79,39 @@ func _run_path(kind: String) -> Array:
 		var card = _first_hand_card()
 		if card == null:
 			print("[consistency] FAIL path=%s turn=%d no hand card" % [kind, turn + 1])
-			return snaps
+			return []
+		var original_node := _bc.ui_controller.get_card_node(card)
 		_step_play_card(kind, card)
-		await _frames(10)
+		if _bc.turn_plan.card_at(0) != card:
+			print("[consistency] FAIL path=%s turn=%d card not loaded" % [kind, turn + 1])
+			return []
+		# 在飞入动画结束前撤销，再用同一实例装回。
+		if kind == "ui":
+			var event := _mouse_event()
+			event.button_index = MOUSE_BUTTON_RIGHT
+			_bc.ui_controller._on_dice_input(event, 0, false, -1)
+		else:
+			_pa.perform("unload:0")
+		await _frames(24)
+		if not _bc.card_system.get_hand().has(card) or _bc.turn_plan.card_at(0) != null \
+				or not is_instance_valid(original_node) or not original_node.visible \
+				or _bc.ui_controller.get_card_node(card) != original_node:
+			print("[consistency] FAIL path=%s turn=%d card not restored" % [kind, turn + 1])
+			return []
+		snaps.append(_snapshot())
+		_step_select_dice(kind, 0)
+		_step_play_card(kind, card)
 		_step_select_target(kind, 0, 0)
+		if _bc.turn_plan.target_at(0) == null:
+			print("[consistency] FAIL path=%s turn=%d missing target" % [kind, turn + 1])
+			return []
 		await _frames(40)
 		snaps.append(_snapshot())
 		# 3) 结算
 		_step_end_turn(kind)
 		if not await _wait_settle(WAIT_FRAMES):
 			print("[consistency] FAIL path=%s turn=%d not settled" % [kind, turn + 1])
-			return snaps
+			return []
 		await _frames(10)
 		snaps.append(_snapshot())
 		if not _bc.state_machine.is_battle_active():
@@ -114,8 +136,7 @@ func _step_select_dice(kind: String, index: int) -> void:
 
 func _step_play_card(kind: String, card) -> void:
 	if kind == "ui":
-		var node = _bc.ui_controller.get_card_node(card)
-		_bc._on_ui_card_clicked(card, node)
+		_bc.ui_controller._on_card_ui_clicked(card)
 		return
 	_pa.perform("play:%s" % str(card.get_instance_id()))
 
@@ -176,7 +197,7 @@ func _wait_battle_state(name: String, max_frames: int) -> bool:
 func _wait_settle(max_frames: int) -> bool:
 	for i in max_frames:
 		var n := _state_name()
-		if n == "TURN_PREPARE" or not _bc.state_machine.is_battle_active():
+		if _bc.turn_plan.pending_plays.is_empty() and (n == "TURN_PREPARE" or not _bc.state_machine.is_battle_active()):
 			return true
 		await get_tree().process_frame
 	return false
@@ -189,7 +210,7 @@ func _state_name() -> String:
 	return _bc.state_machine.get_state_name(_bc.state_machine.current_state)
 
 func _first_hand_card():
-	for card in _bc.ui_controller.current_hand_cards.keys():
+	for card in _bc.card_system.get_hand():
 		return card
 	return null
 

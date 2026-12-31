@@ -12,8 +12,9 @@
 	"treated_as": [],
 	"effects": [
 		{
-			"effect_type": "contract",
-			"value": 50
+			"effect_type": "damage_if_kill_max_hp",
+			"value": 50,
+			"max_hp_gain": -1
 		}
 	],
 	"art": "res://assets/cards/card_契约_art.png",

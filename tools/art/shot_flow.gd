@@ -81,7 +81,7 @@ func _run() -> void:
 	uc.emit_signal("card_clicked", card_data, card_node)
 	print("play_card card=", (card_data.name if card_data else "null"))
 	await get_tree().create_timer(0.4).timeout
-	var r2: Dictionary = uc.request_select_target(0, 0)
+	var r2: Dictionary = _bc.request_select_target(0, 0)
 	print("select_target=", r2)
 	await get_tree().create_timer(0.5).timeout
 	# 箭头有没有、在不在最上层

@@ -286,7 +286,7 @@ func _cmd_act(args: Dictionary) -> Dictionary:
 
 ## 推进回合后要等过"结算中"的过渡态，才算真正稳定
 func _transitional_for(id: String) -> Array:
-	if id == "battle:end_turn":
+	if id == "battle:end_turn" or id.begins_with("choice:"):
 		return ["RESOLVING", "TURN_END", "ENEMY_SELECT"]
 	return []
 
@@ -299,11 +299,13 @@ func _wait_state_stable(timeout: float, avoid_battles: Array = []) -> bool:
 	while Time.get_ticks_msec() < deadline:
 		var st: Dictionary = pa.state()
 		var battle := str(st.get("battle", ""))
-		if avoid_battles.has(battle):
+		# 等待选牌是可操作的稳定点，不能等到 RESOLVING 结束才让驱动回应。
+		var choosing: bool = st.get("choosing", false)
+		if avoid_battles.has(battle) and not choosing:
 			last_key = ""
 			stable = 0
 		else:
-			var key := "%s|%s|%s" % [st.get("scene", ""), battle, st.get("turn", 0)]
+			var key := "%s|%s|%s|%s" % [st.get("scene", ""), battle, st.get("turn", 0), choosing]
 			if key == last_key:
 				stable += 1
 				if stable >= 3:
@@ -501,54 +503,27 @@ func _cmd_get_state() -> Dictionary:
 				data["battle_state"] = bc.state_machine.get_state_name(bc.state_machine.current_state)
 			if bc.get("turn_count"):
 				data["turn"] = bc.turn_count
-			var uc = bc.ui_controller
-			if uc:
-				var dice_nodes = uc.get("_dice_nodes")
-				var dice_cards = uc.get("_dice_cards")
-				data["dice"] = []
-				var slot_count: int = 0
-				if dice_cards:
-					slot_count = dice_cards.size()
-				if dice_nodes and dice_nodes.size() > slot_count:
-					slot_count = dice_nodes.size()
-				for i in slot_count:
-					var slot := {"slot": i, "name": null, "value": null}
-					if dice_cards and i < dice_cards.size() and dice_cards[i]:
-						slot["name"] = dice_cards[i].name
-					if dice_nodes and i < dice_nodes.size() and dice_nodes[i] and is_instance_valid(dice_nodes[i]):
-						slot["value"] = dice_nodes[i].get("dice_value")
-					data["dice"].append(slot)
-				data["active_dice"] = uc.get("_active_dice_index")
-				var hc = uc.get("hand_container")
-				if hc and is_instance_valid(hc):
-					data["hand_visible"] = hc.visible
-			data["awaiting_dice_target"] = uc.get("_awaiting_dice_target")
-
-			var dt = uc.get("_dice_targets")
-			if dt:
-				data["dice_targets"] = []
-				for t in dt:
-					if t:
-						data["dice_targets"].append({"is_player": t.get("is_player"), "enemy_index": t.get("enemy_index"), "slot_index": t.get("slot_index")})
-					else:
-						data["dice_targets"].append(null)
-			var bars = uc.get("_enemy_dice_bars")
-			if bars:
-				data["enemy_dice"] = []
-				var enemy_keys: Array = bars.keys()
-				enemy_keys.sort()
-				for ei in enemy_keys:
-					var bar_data = bars[ei]
-					var enemy_slots: Array = []
-					var enemy_nodes = bar_data.get("nodes")
-					if enemy_nodes:
-						for si in enemy_nodes.size():
-							var n = enemy_nodes[si]
-							var v = null
-							if n and is_instance_valid(n):
-								v = n.get("dice_value")
-							enemy_slots.append({"slot": si, "value": v})
-					data["enemy_dice"].append({"enemy_index": ei, "slots": enemy_slots})
+			var plan = bc.turn_plan
+			pdata["reserved_energy"] = plan.reserved_cost()
+			pdata["available_energy"] = plan.available_energy()
+			data["active_dice"] = plan.active_slot
+			data["awaiting_dice_target"] = plan.awaiting_slot
+			data["choosing"] = bc.effect_resolver.selection.is_active()
+			data["dice"] = []
+			data["dice_targets"] = []
+			for i in pm.slots:
+				var card: CardData = plan.card_at(i)
+				var value := BattleRules.speed_text(plan.player_speeds[i]) if i < plan.player_speeds.size() else "?"
+				data["dice"].append({"slot": i, "name": card.name if card else null, "value": value})
+				data["dice_targets"].append(plan.target_at(i))
+			data["enemy_dice"] = []
+			for ei in plan.enemy_speeds:
+				var enemy_slots := []
+				for si in plan.enemy_speeds[ei].size():
+					enemy_slots.append({"slot": si, "value": BattleRules.speed_text(plan.enemy_speeds[ei][si])})
+				data["enemy_dice"].append({"enemy_index": ei, "slots": enemy_slots})
+			if bc.ui_controller and is_instance_valid(bc.ui_controller.hand_container):
+				data["hand_visible"] = bc.ui_controller.hand_container.visible
 	return {"success": true, "data": data}
 
 func _collect_buffs(bm) -> Array:
@@ -632,24 +607,19 @@ func _find_dialog_by_ok_text(root: Node, text: String) -> ConfirmationDialog:
 
 func _cmd_select_dice(args: Dictionary) -> Dictionary:
 	var index: int = args.get("index", 0)
-	var s := _find_battle_scene()
-	if s == null:
+	var bc = _battle_controller()
+	if bc == null:
 		return {"success": false, "error": "not in battle"}
-	var bc = s.get("battle_controller")
-	if bc == null or bc.ui_controller == null:
-		return {"success": false, "error": "no ui_controller"}
-	var uc = bc.ui_controller
-	var dice_nodes = uc.get("_dice_nodes")
-	if dice_nodes == null or index >= dice_nodes.size():
-		return {"success": false, "error": "dice index out of range"}
-	var dice = dice_nodes[index]
-	if dice:
-		var ev := InputEventMouseButton.new()
-		ev.pressed = true
-		ev.button_index = MOUSE_BUTTON_LEFT
-		dice.emit_signal("gui_input", ev)
-		return {"success": true, "data": "selected dice %d" % index}
-	return {"success": false, "error": "dice node is null"}
+	return _battle_response(bc.request_select_dice(index), "selected dice %d" % index)
+
+func _battle_controller():
+	var scene := _find_battle_scene()
+	return scene.get("battle_controller") if scene else null
+
+func _battle_response(result: Dictionary, message: String) -> Dictionary:
+	if not result.ok:
+		return {"success": false, "error": result.code}
+	return {"success": true, "data": message}
 
 ## 把鼠标移到视口坐标 (x, y)，按钮全放开。
 ## 走真实输入管线（不是直接 emit gui_input），所以 GUI 的 mouse_entered / hover 会真的触发。
@@ -716,150 +686,46 @@ func _push_mouse_motion(pos: Vector2) -> void:
 	Input.parse_input_event(ev)
 
 
-## 右键点击骰子取消装载
+## 旧命令保留参数与回包形状，但只有真实请求被受理才返回成功。
 func _cmd_unload_dice(args: Dictionary) -> Dictionary:
 	var index: int = args.get("index", 0)
-	var s := _find_battle_scene()
-	if s == null:
+	var bc = _battle_controller()
+	if bc == null:
 		return {"success": false, "error": "not in battle"}
-	var bc = s.get("battle_controller")
-	if bc == null or bc.ui_controller == null:
-		return {"success": false, "error": "no ui_controller"}
-	var uc = bc.ui_controller
-	var dice_nodes = uc.get("_dice_nodes")
-	if dice_nodes == null or index >= dice_nodes.size():
-		return {"success": false, "error": "dice index out of range"}
-	var dice = dice_nodes[index]
-	if dice:
-		var ev := InputEventMouseButton.new()
-		ev.pressed = true
-		ev.button_index = MOUSE_BUTTON_RIGHT
-		dice.emit_signal("gui_input", ev)
-		return {"success": true, "data": "unloaded dice %d" % index}
-	return {"success": false, "error": "dice node is null"}
+	return _battle_response(bc.request_unload_dice(index), "unloaded dice %d" % index)
 
 func _cmd_select_enemy_dice(args: Dictionary) -> Dictionary:
 	var enemy_index: int = args.get("enemy_index", 0)
 	var slot_index: int = args.get("slot_index", 0)
-	var s := _find_battle_scene()
-	if s == null:
+	var bc = _battle_controller()
+	if bc == null:
 		return {"success": false, "error": "not in battle"}
-	var bc = s.get("battle_controller")
-	if bc == null or bc.ui_controller == null:
-		return {"success": false, "error": "no ui_controller"}
-	var uc = bc.ui_controller
-	var bars = uc.get("_enemy_dice_bars")
-	if bars == null or not bars.has(enemy_index):
-		return {"success": false, "error": "enemy_index %d not found" % enemy_index}
-	var bar_data = bars[enemy_index]
-	var nodes = bar_data.get("nodes")
-	if nodes == null or slot_index >= nodes.size():
-		return {"success": false, "error": "slot_index %d out of range" % slot_index}
-	var dice = nodes[slot_index]
-	if dice:
-		var ev := InputEventMouseButton.new()
-		ev.pressed = true
-		ev.button_index = MOUSE_BUTTON_LEFT
-		dice.emit_signal("gui_input", ev)
-		return {"success": true, "data": "selected enemy %d dice %d" % [enemy_index, slot_index]}
-	return {"success": false, "error": "enemy dice node is null"}
+	return _battle_response(bc.request_select_target(enemy_index, slot_index),
+		"selected enemy %d dice %d" % [enemy_index, slot_index])
 
-func _cmd_play_card(args: Dictionary) -> Dictionary:
+func _cmd_play_card(args: Dictionary, target_dice: Dictionary = {}) -> Dictionary:
 	var card_name: String = args.get("card_name", "")
-	var s := _find_battle_scene()
-	if s == null:
+	var bc = _battle_controller()
+	if bc == null:
 		return {"success": false, "error": "not in battle"}
-	var bc = s.get("battle_controller")
-	if bc == null or bc.ui_controller == null:
-		return {"success": false, "error": "no ui_controller"}
-	var uc = bc.ui_controller
-	var hand_cards = uc.get("current_hand_cards")
-	if hand_cards == null:
-		return {"success": false, "error": "no hand cards"}
-	var card_data = null
-	var card_node = null
-	for c in hand_cards.keys():
-		if c.name == card_name:
-			card_data = c
-			card_node = hand_cards[c]
-			break
-	if card_data == null:
-		return {"success": false, "error": "card not found: %s" % card_name}
-	uc.emit_signal("card_clicked", card_data, card_node)
-	return {"success": true, "data": "clicked card: %s" % card_name}
+	for card in bc.card_system.get_hand():
+		if card.name == card_name:
+			var message := "clicked card: %s" % card_name
+			if not target_dice.is_empty():
+				message = "played %s to enemy %d dice %d" % [card_name, target_dice.enemy_index, target_dice.slot_index]
+			return _battle_response(bc.request_play_card(card, -1, target_dice), message)
+	return {"success": false, "error": "card not found: %s" % card_name}
 
-## 一步出牌到敌方骰子：模拟玩家拖拽卡牌到敌方骰子
-## 需要先选骰子（dice命令）。流程：设置拖拽→调用_on_card_drag_ended→装载卡牌+选目标
 func _cmd_play_to_target(args: Dictionary) -> Dictionary:
-	var card_name: String = args.get("card_name", "")
-	var enemy_index: int = args.get("enemy_index", 0)
-	var enemy_slot_index: int = args.get("enemy_slot_index", 0)
-	var s := _find_battle_scene()
-	if s == null:
-		return {"success": false, "error": "not in battle"}
-	var bc = s.get("battle_controller")
-	if bc == null or bc.ui_controller == null:
-		return {"success": false, "error": "no ui_controller"}
-	var uc = bc.ui_controller
-	# 检查是否在PLAYER_SELECT
-	if not bc.state_machine.is_player_select():
-		return {"success": false, "error": "not in PLAYER_SELECT state"}
-	# 检查是否已选骰子
-	if not uc.has_method("has_active_dice") or not uc.has_active_dice():
-		return {"success": false, "error": "no active dice, select dice first"}
-	# 找到卡牌
-	var hand_cards = uc.get("current_hand_cards")
-	if hand_cards == null:
-		return {"success": false, "error": "no hand cards"}
-	var card_data = null
-	var card_node = null
-	for c in hand_cards.keys():
-		if c.name == card_name:
-			card_data = c
-			card_node = hand_cards[c]
-			break
-	if card_data == null:
-		return {"success": false, "error": "card not found: %s" % card_name}
-	# 找到敌方骰子位置
-	var bars = uc.get("_enemy_dice_bars")
-	if bars == null or not bars.has(enemy_index):
-		return {"success": false, "error": "enemy_index %d not found" % enemy_index}
-	var bar_data = bars[enemy_index]
-	var nodes = bar_data.get("nodes")
-	if nodes == null or enemy_slot_index >= nodes.size():
-		return {"success": false, "error": "enemy_slot_index %d out of range" % enemy_slot_index}
-	var enemy_dice_node = nodes[enemy_slot_index]
-	if enemy_dice_node == null or not is_instance_valid(enemy_dice_node):
-		return {"success": false, "error": "enemy dice node is null"}
-	var target_pos = enemy_dice_node.global_position + enemy_dice_node.size * 0.5
-	# 设置拖拽状态（模拟玩家拖拽卡牌）
-	uc.set("is_dragging", true)
-	uc.set("dragging_card", card_data)
-	uc.set("drag_card_node", card_node)
-	# 调用_on_card_drag_ended，模拟在敌方骰子位置释放
-	uc.call("_on_card_drag_ended", card_data, target_pos)
-	return {"success": true, "data": "played %s to enemy %d dice %d" % [card_name, enemy_index, enemy_slot_index]}
+	return _cmd_play_card(args, {"enemy_index": int(args.get("enemy_index", 0)),
+		"slot_index": int(args.get("enemy_slot_index", 0))})
 
 func _cmd_end_turn() -> Dictionary:
-	var s := _find_battle_scene()
-	if s == null:
+	var bc = _battle_controller()
+	if bc == null:
 		return {"success": false, "error": "not in battle"}
-	var bc = s.get("battle_controller")
-	if bc == null or bc.ui_controller == null:
-		return {"success": false, "error": "no ui_controller"}
-	# 阶段推进键的文字随状态变化（回合准备 / 回合开始），先按节点名找，再按常见文字兜底
-	var btn: Button = s.get_node_or_null("EndTurnButton") as Button
-	if btn == null:
-		for label in ["结束回合", "回合准备", "回合开始"]:
-			btn = _find_button_by_text(s, label)
-			if btn:
-				break
-	if btn:
-		if not btn.is_visible_in_tree():
-			return {"success": false, "error": "end turn button hidden (not clickable)"}
-		btn.emit_signal("pressed")
-		return {"success": true, "data": "end turn (button: %s)" % btn.text}
-	return {"success": false, "error": "end turn button not found"}
+	var label := "回合准备" if bc.state_machine.is_turn_prepare() else "回合开始"
+	return _battle_response(bc.request_end_turn(), "end turn (button: %s)" % label)
 
 func _cmd_inspect(args: Dictionary) -> Dictionary:
 	var node_path: String = args.get("node_path", "")
@@ -977,7 +843,6 @@ func _cmd_hand_info() -> Dictionary:
 	var uc = bc.ui_controller
 	var hand_cards = uc.get("current_hand_cards")
 	var dice_nodes = uc.get("_dice_card_nodes")
-	var dice_cards = uc.get("_dice_cards")
 	var info := {}
 	info["hand_size"] = bc.card_system.get_hand().size()
 	info["hand_names"] = []
@@ -997,10 +862,9 @@ func _cmd_hand_info() -> Dictionary:
 			else:
 				info["dice_card_nodes"].append({"index": i, "name": null})
 	info["dice_cards"] = []
-	if dice_cards:
-		for i in dice_cards.size():
-			var c = dice_cards[i]
-			info["dice_cards"].append({"index": i, "name": c.name if c else null})
+	for i in bc.player_manager.slots:
+		var c: CardData = bc.turn_plan.card_at(i)
+		info["dice_cards"].append({"index": i, "name": c.name if c else null})
 	var hand_container = uc.get("hand_container")
 	if hand_container:
 		var card_count := 0

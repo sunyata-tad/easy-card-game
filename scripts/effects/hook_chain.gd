@@ -6,7 +6,7 @@
 ##
 ## 钩子名必须使用 HookRegistry 中已文档化的常量（本类会自动校验并告警），
 ## 完整钩子列表（名字 + 注释）见 scripts/effects/hook_registry.gd，
-## 完整规范文档见项目根目录 EFFECT_HOOKS.md。
+## 运行顺序与预演边界见 doc/architecture.md §5–7。
 ##
 ## Godot 特色：
 ## - class_name 使脚本成为全局可用的类型（类似 Python 中定义一个类）
@@ -16,8 +16,9 @@ class_name HookChain
 
 ## 本次结算的钩子调用缓冲（记录 / 清空由 battle_controller 控制）
 const HookCallLogScript := preload("res://scripts/effects/hook_call_log.gd")
+const SettlePreviewScript := preload("res://scripts/effects/settle_preview.gd")
 
-## 存储所有注册的钩子，结构：{ "hook_name": [ {callback, priority, id, owner}, ... ] }
+## 存储所有注册的钩子，结构：{ "hook_name": [ {callback, priority, id, owner, preview_safe}, ... ] }
 var _hooks: Dictionary = {}
 
 ## 这条链属于哪一方："player" / "enemy" / ""（战斗流程链）
@@ -32,7 +33,8 @@ var owner_side: String = ""
 ## @param owner: 来源信息（给"本次结算的钩子调用"面板用）：
 ##   {label: 显示名, kind: "passive"/"buff"/"other", effect: "生效效果一句话",
 ##    effect_fn: Callable（可选，层数会变的效果记录时再取）}
-func register(hook_name: String, callback: Callable, priority: int = 0, id: String = "", owner: Dictionary = {}) -> void:
+## @param preview_safe: 仅纯数值或只写本次临时 ctx 的回调可显式开启。
+func register(hook_name: String, callback: Callable, priority: int = 0, id: String = "", owner: Dictionary = {}, preview_safe: bool = false) -> void:
 	_validate_hook_name(hook_name, "register")
 	if not _hooks.has(hook_name):
 		_hooks[hook_name] = []
@@ -40,7 +42,8 @@ func register(hook_name: String, callback: Callable, priority: int = 0, id: Stri
 		"callback": callback,
 		"priority": priority,
 		"id": id,
-		"owner": owner
+		"owner": owner,
+		"preview_safe": preview_safe,
 	})
 	# 每次注册后重新排序，确保执行顺序正确
 	_hooks[hook_name].sort_custom(func(a, b): return a.priority < b.priority)
@@ -64,6 +67,8 @@ func trigger(hook_name: String, value: Variant = null, context: Dictionary = {})
 	var current_value = value
 	# 按 priority 从小到大的顺序依次调用
 	for hook in _hooks[hook_name]:
+		if SettlePreviewScript.is_active() and not hook.preview_safe:
+			continue
 		# .call() 是 Callable 类型的方法，传入参数并返回结果
 		var before_value = current_value
 		current_value = hook.callback.call(current_value, context)
@@ -84,4 +89,4 @@ func clear() -> void:
 ## 这保证了"调用钩子"的钩子名都有据可查，拼写错误会在运行时立即暴露
 func _validate_hook_name(hook_name: String, action: String) -> void:
 	if not HookRegistry.is_known_hook(hook_name):
-		push_warning("HookChain.%s: 未文档化的钩子名 '%s'。请先查看 scripts/effects/hook_registry.gd 或 EFFECT_HOOKS.md 确认是否正确" % [action, hook_name])
+		push_warning("HookChain.%s: 未文档化的钩子名 '%s'。请先查看 scripts/effects/hook_registry.gd 确认是否正确" % [action, hook_name])

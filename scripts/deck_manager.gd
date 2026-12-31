@@ -1,13 +1,12 @@
 ## 卡组存取：`user://decks/<卡组名>.json`。
 ## 口径（2026-12-06，见 .dsh/work/T-20261206-ux-polish/design.md §2.1）：
 ## - 卡组名就是文件名：保存前必须过 `name_error()`；非法字符/空名/超长直接拒绝。
-## - 存盘校验 = 出战校验 = 正好 9 张（主人拍板，不拆两条规则）。
+## - 组牌口径见 doc/deck-config-spec.md §2，编辑途中只放宽总张数下限。
 ## - `get_all_deck_names()` 按修改时间**倒序**（最新在前）：start.gd 用 names[0] 当默认卡组。
 extends Node
 
 const DECKS_DIR := "user://decks/"
-const MIN_DECK_SIZE := 9
-const MAX_DECK_SIZE := 9
+const DECK_SIZE := 9
 const MAX_CARD_COPIES := 3
 const NAME_MAX_LEN := 20
 const FORBIDDEN_CHARS := ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]
@@ -50,6 +49,9 @@ func save_deck(deck_name: String, cards: Array) -> Dictionary:
 	var err := name_error(deck_name)
 	if err != "":
 		return {"ok": false, "error": err}
+	var check := validate_deck(cards)
+	if not check.valid:
+		return {"ok": false, "error": check.error}
 	var n := deck_name.strip_edges()
 	var deck_data = {"name": n, "cards": cards}
 	var path = DECKS_DIR + n + ".json"
@@ -66,8 +68,9 @@ func load_deck(deck_name: String) -> Dictionary:
 		return {}
 	var text = FileAccess.get_file_as_string(path)
 	var json = JSON.new()
-	if json.parse(text) == OK:
+	if json.parse(text) == OK and json.data is Dictionary and json.data.get("cards") is Array:
 		return json.data
+	push_warning("卡组「%s」格式不正确" % deck_name)
 	return {}
 
 ## 已保存卡组名：按修改时间倒序（最新在前）。沙箱/无权限时退回按名字排序。
@@ -101,27 +104,37 @@ func delete_deck(deck_name: String) -> bool:
 	var path = DECKS_DIR + n + ".json"
 	return DirAccess.remove_absolute(path) == OK
 
-## 卡组能否保存 / 能否出战：同一条规则 —— 正好 9 张、每卡 ≤3、史诗（唯一）≤1
-func validate_deck(cards: Array) -> Dictionary:
-	var total := 0
-	var card_db = GameData.card_database
-	for entry in cards:
-		var count = entry.get("count", 0)
-		var card_id = entry.get("card_id", "")
-		if count > MAX_CARD_COPIES:
-			return {"valid": false, "error": "每张卡至多放入%d张" % MAX_CARD_COPIES}
-		var card = card_db.get_card(card_id)
-		if card and card.rarity == "epic" and count > 1:
-			return {"valid": false, "error": "唯一卡牌「%s」只能放入1张" % card.name}
-		total += count
-	if total < MIN_DECK_SIZE:
-		return {"valid": false, "error": "卡组需要%d张卡（当前%d张，还差%d张）" % [MIN_DECK_SIZE, total, MIN_DECK_SIZE - total]}
-	if total > MAX_DECK_SIZE:
-		return {"valid": false, "error": "卡组至多%d张卡（当前%d张）" % [MAX_DECK_SIZE, total]}
-	return {"valid": true, "error": ""}
+## 进度存档里是逐张实例；组牌文件是按 card_id 计数的行。都以卡库定义为准。
+static func validate_battle_deck(deck: Array) -> Dictionary:
+	var rows: Array = []
+	for card in deck:
+		if not card is CardData:
+			return {"valid": false, "error": "战斗卡组中有无效卡牌"}
+		rows.append({"card_id": card.id, "count": 1})
+	return validate_deck(rows)
 
-func get_deck_total(cards: Array) -> int:
+static func validate_deck(cards: Array, allow_incomplete: bool = false) -> Dictionary:
+	var counts := {}
 	var total := 0
 	for entry in cards:
-		total += entry.get("count", 0)
-	return total
+		if not entry is Dictionary or not entry.get("card_id") is String:
+			return {"valid": false, "error": "卡组中有无效卡牌"}
+		var card_id: String = entry.card_id
+		var card := GameData.card_database.get_card(card_id)
+		if card == null:
+			return {"valid": false, "error": "找不到卡牌「%s」" % card_id}
+		# JSON 读回的整数也可能是 float；不能把小数截断或用负数抵消超限。
+		var count = entry.get("count")
+		if not (count is int or count is float) or count <= 0 or count != floorf(count):
+			return {"valid": false, "error": "「%s」张数必须是正整数" % card.name}
+		var limit := 1 if card.rarity == "unique" else MAX_CARD_COPIES
+		var copies: int = counts.get(card_id, 0)
+		if count > limit - copies:
+			return {"valid": false, "error": "「%s」至多放入%d张" % [card.name, limit]}
+		counts[card_id] = copies + int(count)
+		total += int(count)
+	if total > DECK_SIZE:
+		return {"valid": false, "error": "卡组至多%d张卡（当前%d张）" % [DECK_SIZE, total]}
+	if not allow_incomplete and total < DECK_SIZE:
+		return {"valid": false, "error": "卡组需要%d张卡（当前%d张，还差%d张）" % [DECK_SIZE, total, DECK_SIZE - total]}
+	return {"valid": true, "error": "", "counts": counts}

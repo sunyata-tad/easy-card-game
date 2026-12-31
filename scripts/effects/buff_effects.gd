@@ -16,19 +16,20 @@
 class_name BuffEffects
 extends RefCounted
 
-## 结算预演标志（preview 期间跳过"改状态"的效果，只算数值）
-const SettlePreviewScript := preload("res://scripts/effects/settle_preview.gd")
-
-## effect_name → builder(params: Dictionary, owner, buff) -> Callable
+## 每个 builder 与自己的预演许可一起注册；数据不能把副作用标为安全。
 static var _builders: Dictionary = {}
 static var _defaults_registered := false
 
 ## 注册一类效果。builder 返回的 Callable 签名必须是 func(value, ctx) -> value
-static func register(effect_name: String, builder: Callable) -> void:
+static func register(effect_name: String, builder: Callable, preview_safe: bool = false) -> void:
 	if effect_name.is_empty() or not builder.is_valid():
 		push_error("BuffEffects.register: 无效的 effect/builder（%s）" % effect_name)
 		return
-	_builders[effect_name] = builder
+	_builders[effect_name] = {"builder": builder, "preview_safe": preview_safe}
+
+static func can_preview(effect_name: String) -> bool:
+	_ensure_defaults()
+	return _builders.has(effect_name) and _builders[effect_name].preview_safe
 
 ## 查表构造钩子回调；没注册就报错并返回空 Callable（调用方自己跳过）
 static func build(effect_name: String, params: Dictionary, owner, buff = null) -> Callable:
@@ -36,7 +37,7 @@ static func build(effect_name: String, params: Dictionary, owner, buff = null) -
 	if not _builders.has(effect_name):
 		push_error("BuffEffects.build: 没有注册的 effect '%s'（已注册：%s）" % [effect_name, str(_builders.keys())])
 		return Callable()
-	return _builders[effect_name].call(params, owner, buff)
+	return _builders[effect_name].builder.call(params, owner, buff)
 
 ## 已注册的效果名（调试/自检用）
 static func get_effect_names() -> Array:
@@ -53,11 +54,12 @@ static func _ensure_defaults() -> void:
 
 ## 通用数值加减：「护甲 +1 / 伤害 +1 / 抽牌 +1 / 治疗 +1」全部复用
 static func _register_generic() -> void:
-	register("add_value", func(params: Dictionary, _owner, _buff) -> Callable:
+	var add_value := func(params: Dictionary, _owner, _buff) -> Callable:
 		var n := int(params.get("n", 0))
-		return func(value, _ctx): return value + n)
+		return func(value, _ctx): return value + n
+	register("add_value", add_value, true)
 
-## 终末轮回迁移（2026-12-04）：5 个 handler 从 RelicManager 原样搬过来，逻辑一字不改。
+## 终末轮回迁移：五个回调都不参与预演，许可由 HookChain 在分派前检查。
 ## 觉醒态存在 buff.state["awakened"]（原 RelicManager._awakened）；「第一次归零才觉醒」靠它。
 static func _register_terminal_cycle() -> void:
 	# ① 生命归零时：不因此死亡、允许负数；并进入觉醒态（原 _on_before_death）
@@ -74,9 +76,6 @@ static func _register_terminal_cycle() -> void:
 	register("redirect_damage_to_all", func(_params: Dictionary, owner, buff) -> Callable:
 		return func(v, ctx):
 			if buff == null or not bool(buff.state.get("awakened", false)):
-				return v
-			# 结算预演只算数值：转移伤害要真的改别的单位的血量，预演里跳过（否则会双算）
-			if SettlePreviewScript.is_active():
 				return v
 			var bc = owner.battle_controller if owner != null else null
 			if bc == null:

@@ -25,21 +25,14 @@ var _player_slot: Control = null          ## 玩家 ActorSlot 实例
 ## B4: 骰子UI（玩家）
 var _dice_bar: HBoxContainer = null        ## 玩家骰子栏
 var _dice_nodes: Array = []                ## 玩家骰子节点数组
-var _dice_cards: Array = []                ## 骰子装载的卡牌数据数组
 var _dice_card_nodes: Array = []           ## 骰子装载的卡牌UI节点数组（保留同一对象）
-var _dice_speeds: Array = []               ## 骰子速度值数组
-var _active_dice_index: int = -1           ## 当前激活的骰子索引（等待装载）
-var _dice_targets: Array = []              ## 玩家骰子指向的敌方骰子（DiceSlotRef或null），索引对应骰子槽位
-var _awaiting_dice_target: int = -1        ## 正在等待选敌方骰子的玩家骰子索引（-1=未等待）
 var _dice_target_arrows: Array = []        ## 玩家骰子指向连线（DragArrow实例或null），索引对应骰子槽位
 
 
-## 敌人骰子栏 {enemy_idx: {"bar":Node, "nodes":Array, "cards":Array, "speeds":Array}}
+## 敌人骰子栏 {enemy_idx: {"bar":Node, "nodes":Array, "card_nodes":Array}}
 var _enemy_dice_bars: Dictionary = {}
 ## 敌人意图连线 {enemy_idx: Array[DragArrow]}，敌人骰子→玩家骰子
 var _enemy_intent_arrows: Dictionary = {}
-## 对拼连线 {player_slot: 对拼箭头}，双方互指或拦截时用一整条抛物线替代DragArrow
-var _clash_arrows: Dictionary = {}
 ## 当前悬浮的骰子 {"is_enemy":bool,"enemy_idx":int,"slot":int} 或 null
 var _hovered_dice: Variant = null
 
@@ -63,15 +56,14 @@ var _detail_tweens: Dictionary = {"player": null, "enemy": null}
 
 
 ## 卡牌选择模式相关（用于"选择 X 张卡牌"类型的效果）
-var _card_select_active: bool = false        ## 是否处于卡牌选择模式
-var _card_select_min: int = 0               ## 最少选择数量
-var _card_select_max: int = 1               ## 最多选择数量
+var _card_select_active: bool:
+	get:
+		return battle_controller != null and battle_controller.effect_resolver.selection.is_active()
+var _hand_was_visible := false
 var _card_selected_cards: Array = []        ## 已选中的卡牌列表
 var _card_select_staging: Control = null    ## 选择模式 UI 容器
 var _card_select_confirm_btn: Button = null ## 确认按钮
-var _card_select_auto_confirm: bool = false ## 选中即确认（不显示确认按钮，用于弃牌攻击）
 var _card_select_info_label: Label = null   ## 提示文字
-var _card_select_callback: Callable = Callable()  ## 选择完成后的回调
 
 
 ## 拖拽状态
@@ -93,15 +85,12 @@ var _hand_drag_scroll_accum: float = 0.0     ## 拖动滚动累积移动量
 var current_hand_cards: Dictionary = {}
 ## 当前敌人 UI 节点映射 { EnemyUnit: Control }
 var current_enemy_nodes: Dictionary = {}
-var selected_target = null          ## 当前选中的目标
-var current_target_index: int = 0  ## 当前目标索引
 
 ## 交互信号
 signal card_clicked(card: CardData, card_node: Control)  ## 卡牌被点击
 signal card_cancelled(card: CardData)                    ## 卡牌操作取消
 signal card_dropped(card: CardData, target)              ## 卡牌被拖放到目标上
 signal card_played(card: CardData, target)               ## 卡牌被打出
-signal enemy_selected(enemy: EnemyUnit)                  ## 敌人被选中
 signal end_turn_clicked()                                ## 结束回合按钮被点击
 
 
@@ -280,7 +269,7 @@ func _on_hand_area_input(event: InputEvent) -> void:
 func _on_hand_scroll_tick() -> void:
 	if last_hand.size() <= HandLayoutPresets.MAX_VISIBLE:
 		return
-	if _card_select_active or is_dragging:
+	if is_dragging:
 		return
 	if hand_container == null or not (hand_container is Control):
 		return
@@ -315,6 +304,13 @@ func _update_hand_edge_hints(hand_size: int, visible_count: int) -> void:
 			_edge_right_hint.size = Vector2(32, 40)
 
 func update_hand_display(hand: Array) -> void:
+	# hand_changed 同步到达；先将已装槽的节点交给动画，不能当成消失的手牌释放。
+	for slot in _dice_nodes.size():
+		var loaded: CardData = battle_controller.turn_plan.card_at(slot)
+		if loaded != null and current_hand_cards.has(loaded):
+			var node := detach_card_node(loaded)
+			_dice_card_nodes[slot] = node
+			_fly_card_to_dice(node, _dice_nodes[slot])
 	last_hand = hand.duplicate()
 	var newly_created: Array = []
 	var hand_size := hand.size()
@@ -422,12 +418,7 @@ func _reclaim_card_node_from_dice(card: CardData) -> Control:
 		var node = _dice_card_nodes[i]
 		if node and is_instance_valid(node) and node.get("card_data") == card:
 			_dice_card_nodes[i] = null
-			_dice_cards[i] = null
-			_dice_targets[i] = null
-			if _awaiting_dice_target == i:
-				_awaiting_dice_target = -1
-				_unhighlight_enemy_dice()
-			_update_dice_target_arrow(i)
+			_stop_dice_tween(node)
 			node.reparent(hand_container, true)
 			node.visible = true
 			node.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -481,8 +472,6 @@ func update_enemy_display(enemies: Array) -> void:
 			enemy_node.position = Vector2(enemy.position_x, enemy.position_y)
 			enemy_container.add_child(enemy_node)
 			current_enemy_nodes[enemy] = enemy_node
-	if current_target_index >= enemies.size():
-		current_target_index = 0
 
 
 func _clear_enemies() -> void:
@@ -503,8 +492,7 @@ func _create_enemy_node(enemy: EnemyUnit) -> Control:
 
 func _on_actor_clicked(actor) -> void:
 	if actor is EnemyUnit:
-		selected_target = actor
-		enemy_selected.emit(actor)
+		clear_target_highlights()
 		if is_dragging and dragging_card:
 			if drag_card_node and drag_card_node.has_method("clear_interaction_state"):
 				drag_card_node.clear_interaction_state()
@@ -580,23 +568,12 @@ func _position_bar_above(bar: HBoxContainer, target: Control) -> void:
 	x = clampf(x, 4.0, maxf(4.0, vp_size.x - bar_w - 4.0))
 	bar.global_position = Vector2(x, t_rect.position.y - bar_h - 8)
 
-## B4: 创建玩家骰子栏（按速度降序排列便于对比）
-func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
-
-	_dice_speeds = speeds.duplicate()
-	_dice_speeds.sort()
-	_dice_speeds.reverse()
-	_dice_cards.clear()
-	_dice_cards.resize(slots)
-	_dice_targets.clear()
-	_dice_targets.resize(slots)
+func create_dice_bar(slots: int) -> void:
 	_dice_target_arrows.clear()
 	_dice_target_arrows.resize(slots)
 	_dice_card_nodes.clear()
 	_dice_card_nodes.resize(slots)
 	_dice_nodes.clear()
-	_active_dice_index = -1
-	_awaiting_dice_target = -1
 	_unhighlight_enemy_dice()
 	if _dice_bar and is_instance_valid(_dice_bar):
 		_dice_bar.queue_free()
@@ -604,7 +581,7 @@ func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
 	_dice_bar.name = "DiceBar"
 	_dice_bar.add_theme_constant_override("separation", 0)
 	for i in slots:
-		var dice = _create_dice_node(i, _dice_speeds[i] if i < _dice_speeds.size() else 1, false, -1, unknown)
+		var dice = _create_dice_node(i, 0, false, -1, true)
 		_dice_nodes.append(dice)
 		_dice_bar.add_child(dice)
 	root_node.add_child(_dice_bar)
@@ -612,14 +589,9 @@ func create_dice_bar(slots: int, speeds: Array, unknown: bool = false) -> void:
 	if _player_slot and is_instance_valid(_player_slot):
 		_position_bar_above.call_deferred(_dice_bar, _player_slot)
 
-## 揭示玩家骰子速度（回合准备后调用，按速度降序排列）
-func reveal_player_dice(speeds: Array = []) -> void:
-	if speeds.size() > 0:
-		_dice_speeds = speeds.duplicate()
-		_dice_speeds.sort()
-		_dice_speeds.reverse()
+func reveal_player_dice() -> void:
 	for i in _dice_nodes.size():
-		_set_dice_value(_dice_nodes[i], _dice_speeds[i] if i < _dice_speeds.size() else 1)
+		_set_dice_value(_dice_nodes[i], battle_controller.turn_plan.player_speeds[i])
 
 ## 设置骰子显示的速度值（无限速度显示 ∞，见 BattleRules.speed_text）
 func _set_dice_value(node: Control, speed: int) -> void:
@@ -630,28 +602,23 @@ func _set_dice_value(node: Control, speed: int) -> void:
 		node.get_node("DiceLabel").text = text
 
 ## B4: 创建敌人骰子栏
-func create_enemy_dice_bar(enemy_idx: int, slots: int, speeds: Array, unknown: bool = false) -> void:
-	var sorted_speeds = speeds.duplicate()
-	sorted_speeds.sort()
-	sorted_speeds.reverse()
+func create_enemy_dice_bar(enemy_idx: int, enemy: EnemyUnit, speeds: Array) -> void:
 	var bar = HBoxContainer.new()
 	bar.name = "EnemyDiceBar_%d" % enemy_idx
 	bar.add_theme_constant_override("separation", 0)
 	var nodes: Array = []
-	var cards: Array = []
-	cards.resize(slots)
-	for i in slots:
-		var dice = _create_dice_node(i, sorted_speeds[i] if i < sorted_speeds.size() else 1, true, enemy_idx, unknown)
+	for i in speeds.size():
+		var dice = _create_dice_node(i, speeds[i], true, enemy_idx)
 		nodes.append(dice)
 		bar.add_child(dice)
 	# 定位到对应敌人正上方
 	root_node.add_child(bar)
 	bar.z_index = 20
 	# 定位到对应敌人正上方：多列布局后角色不是 enemy_container 直接子节点，需从 current_enemy_nodes 查
-	var enemy_nodes := current_enemy_nodes.values()
-	if enemy_idx < enemy_nodes.size() and is_instance_valid(enemy_nodes[enemy_idx]):
-		_position_bar_above.call_deferred(bar, enemy_nodes[enemy_idx])
-	_enemy_dice_bars[enemy_idx] = {"bar": bar, "nodes": nodes, "cards": cards, "card_nodes": [], "speeds": sorted_speeds}
+	var actor_node = current_enemy_nodes.get(enemy)
+	if is_instance_valid(actor_node):
+		_position_bar_above.call_deferred(bar, actor_node)
+	_enemy_dice_bars[enemy_idx] = {"bar": bar, "nodes": nodes, "card_nodes": []}
 
 
 ## B4: 创建单个骰子节点（六边形，只显示速度）
@@ -672,144 +639,48 @@ func _apply_dice_style(panel: Control, active: bool, filled: bool = false) -> vo
 		panel.set_state_colors(filled, active)
 
 
-## ==== 玩家动作规范入口（UI 点击与 harness act 共用同一条链）====
-## 这些函数只改 UI 状态，不决定"现在该不该做"（相位校验在 battle_controller / 动作层）。
-
-## 选中/切换激活骰子（等价旧 _on_dice_input 左键点击玩家骰子）
-func request_select_dice(index: int) -> Dictionary:
-	if index < 0 or index >= _dice_nodes.size():
-		return {"ok": false, "code": "not_found"}
-	var node = _dice_nodes[index]
-	if node == null or not is_instance_valid(node):
-		return {"ok": false, "code": "not_found"}
-	if _active_dice_index == index:
-		# 再次点击同一骰子：取消选中 → 手牌消失
-		deactivate_dice_and_hide_hand()
-	else:
-		# 激活该骰子，显示对应手牌
-		if _active_dice_index >= 0 and _active_dice_index < _dice_nodes.size():
-			_apply_dice_style(_dice_nodes[_active_dice_index], false, _dice_cards[_active_dice_index] != null)
-		_apply_dice_style(node, true, _dice_cards[index] != null)
-		_active_dice_index = index
-		if node is DiceHex:
-			node.set_hover_scale(1.15)
-		set_hand_visible(true)
-		_update_arrow_visibility()
-	return {"ok": true, "code": "ok"}
-
-## 把激活骰子指向敌方骰子（等价旧 _on_dice_input 点击敌方骰子）
-func request_select_target(enemy_idx: int, slot_idx: int) -> Dictionary:
-	if _awaiting_dice_target < 0:
-		return {"ok": false, "code": "wrong_state"}
-	# 残留状态清除：对应骰子没有卡牌时，状态已过期（与旧点击行为一致）
-	if _awaiting_dice_target >= _dice_cards.size() or _dice_cards[_awaiting_dice_target] == null:
-		_awaiting_dice_target = -1
-		_unhighlight_enemy_dice()
-		return {"ok": false, "code": "wrong_state"}
-	var bar_data = _enemy_dice_bars.get(enemy_idx)
-	if bar_data == null:
-		return {"ok": false, "code": "not_found"}
-	var nodes: Array = bar_data.get("nodes", [])
-	if slot_idx < 0 or slot_idx >= nodes.size():
-		return {"ok": false, "code": "not_found"}
-	if nodes[slot_idx] == null or not is_instance_valid(nodes[slot_idx]):
-		return {"ok": false, "code": "not_found"}
-	_set_dice_target(_awaiting_dice_target, enemy_idx, slot_idx)
-	# 目标确认后收起卡牌拖拽箭头：它从手牌指向落点、不是"骰子→骰子"的意图箭头，
-	# 留着会看起来像多了一条没指到骰子的线。
-	if drag_arrow and drag_arrow.is_visible:
-		drag_arrow.hide_arrow()
-	return {"ok": true, "code": "ok"}
-
-## 卸载骰子装载的卡（玩家骰子；is_enemy 仅保留旧 UI 右键对敌方骰子的行为）
-func request_unload_dice(index: int, is_enemy: bool = false, enemy_idx: int = -1) -> Dictionary:
-	if is_enemy:
-		var bar_data = _enemy_dice_bars.get(enemy_idx)
-		if bar_data == null or index < 0 or index >= bar_data.cards.size():
-			return {"ok": false, "code": "not_found"}
-		if bar_data.cards[index] == null:
-			return {"ok": false, "code": "not_found"}
-		_unload_dice_card(index, true, enemy_idx)
-		return {"ok": true, "code": "ok"}
-	if index < 0 or index >= _dice_cards.size():
-		return {"ok": false, "code": "not_found"}
-	if _dice_cards[index] == null:
-		return {"ok": false, "code": "not_found"}
-	_unload_dice_card(index, false, -1)
-	return {"ok": true, "code": "ok"}
-
 ## B4: 骰子交互（左键激活/取消，右键卸载）
 func _on_dice_input(event: InputEvent, index: int, is_enemy: bool, enemy_idx: int) -> void:
 	if not (event is InputEventMouseButton and event.pressed):
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if is_enemy:
-			request_select_target(enemy_idx, index)
+			battle_controller.request_select_target(enemy_idx, index)
 		else:
-			request_select_dice(index)
-	elif event.button_index == MOUSE_BUTTON_RIGHT:
-		request_unload_dice(index, is_enemy, enemy_idx)
+			battle_controller.request_select_dice(index)
+	elif event.button_index == MOUSE_BUTTON_RIGHT and not is_enemy:
+		battle_controller.request_unload_dice(index)
 
 ## B4: 取消骰子选中并隐藏手牌（点击空白/再次点击骰子/阶段切换时调用）
 ## 设计意图：解除骰子选中是原因，手牌消失是结果
 func deactivate_dice_and_hide_hand() -> void:
-
-	if _active_dice_index >= 0 and _active_dice_index < _dice_nodes.size():
-		_apply_dice_style(_dice_nodes[_active_dice_index], false, _dice_cards[_active_dice_index] != null)
-	_active_dice_index = -1
-	_awaiting_dice_target = -1
 	_unhighlight_enemy_dice()
 	set_hand_visible(false)
 	_update_arrow_visibility()
 
-## B4: 是否有激活的骰子（等待装载）
-func has_active_dice() -> bool:
-	return _active_dice_index >= 0 and _active_dice_index < _dice_cards.size()
-
-## B4: 装载卡牌到骰子（由出牌流程调用，含飞入动画）
-func load_card_to_dice(card: CardData, card_node = null) -> bool:
-
-	if _active_dice_index < 0 or _active_dice_index >= _dice_cards.size():
-		return false
-	if _dice_cards[_active_dice_index] != null:
-		return false
-	var bc = _get_battle_controller()
-	if bc:
-		var remaining_energy = bc.player_manager.energy
-		for p in get_loaded_plays():
-			remaining_energy -= p.card.cost
-		if remaining_energy < card.cost:
-			show_state_message("能量不足", 0.8)
-			if card_node and is_instance_valid(card_node):
-				_shake_card(card_node)
-			return false
-	var dice_index = _active_dice_index
-	_dice_cards[dice_index] = card
-	# 从手牌移除
-	if bc:
-		bc.card_system.hand.erase(card)
-	# 从current_hand_cards移除引用但不释放节点（节点保留在_dice_card_nodes中供骰子悬浮/结算复用）
-	current_hand_cards.erase(card)
-	# 卡牌飞入骰子动画
-	var dice_node = _dice_nodes[dice_index]
-	if card_node and is_instance_valid(card_node) and dice_node:
-		_dice_card_nodes[dice_index] = card_node
-		_fly_card_to_dice(card_node, dice_node, dice_index)
-	else:
-		_update_dice_display(dice_index, false, -1)
-		if bc:
-			update_hand_display(bc.card_system.get_hand())
-	_apply_dice_style(_dice_nodes[dice_index], false)
-	_active_dice_index = -1
-	# 同步更新 last_hand，防止后续 ensure_cards_layout_state 用过时数据
-	# 触发 _reclaim_card_node_from_dice 回收刚装载到骰子的卡牌（吞牌根因）
-	if bc:
-		last_hand = bc.card_system.get_hand().duplicate()
-	# 需要指向的卡牌：进入选敌方骰子模式
-	if card.target_type == "single_enemy":
-		_awaiting_dice_target = dice_index
+func refresh_plan() -> void:
+	var plan = battle_controller.turn_plan
+	for slot in _dice_nodes.size():
+		var active: bool = slot == plan.active_slot
+		_apply_dice_style(_dice_nodes[slot], active, plan.card_at(slot) != null)
+		if active:
+			_dice_nodes[slot].set_hover_scale(1.15)
+	if plan.awaiting_slot >= 0:
 		_highlight_enemy_dice_for_targeting()
-	return true
+	else:
+		_unhighlight_enemy_dice()
+		if drag_arrow and drag_arrow.is_visible:
+			drag_arrow.hide_arrow()
+	var available := maxi(plan.available_energy(), 0)
+	update_energy_display(available, player_manager.max_energy, player_manager.energy - available)
+	_refresh_plan_arrows()
+
+func show_plan_error(message: String, card: CardData) -> void:
+	show_state_message(message, 0.8)
+	var node := get_card_node(card) as CardUI
+	if node:
+		node.reset_position()
+		_shake_card(node)
 
 ## 高亮敌方骰子提示选择目标
 func _highlight_enemy_dice_for_targeting() -> void:
@@ -828,16 +699,6 @@ func _unhighlight_enemy_dice() -> void:
 		for node in nodes:
 			if node and is_instance_valid(node):
 				node.modulate = Color.WHITE
-
-## 设置玩家骰子的对拼指向（玩家骰子→敌方骰子连线）
-func _set_dice_target(player_slot: int, enemy_idx: int, enemy_slot: int) -> void:
-	if player_slot < 0 or player_slot >= _dice_targets.size():
-		return
-	_dice_targets[player_slot] = {"is_player": false, "enemy_index": enemy_idx, "slot_index": enemy_slot}
-	_awaiting_dice_target = -1
-	_unhighlight_enemy_dice()
-	_update_dice_target_arrow(player_slot)
-	show_state_message("", 0.1)
 
 ## 箭头端点离骰子六边形外缘的间隙（屏幕 px）
 const ARROW_HEX_GAP := 4.0
@@ -880,70 +741,31 @@ func _arc_ratio_clearing(start_pos: Vector2, end_pos: Vector2, a_center: Vector2
 				centers.append(n.global_position + n.size * 0.5)
 	return PixelArrow.arc_ratio_clearing(start_pos, end_pos, a_center, b_center, centers)
 
-## 更新玩家骰子的对拼连线箭头
-## 同一颗敌方骰只允许一个对拼：新对拼（最后一次目标/拦截）覆盖旧对拼，
-## 旧的那颗骰恢复普通箭头（_clear_clash_arrow 会恢复被隐藏的 DragArrow）。
-## 重新创建某颗玩家骰的普通蓝色目标箭头（对拼被覆盖后要恢复它）。
-func _rebuild_player_normal_arrow(player_slot: int) -> void:
-	if player_slot < 0 or player_slot >= _dice_targets.size() or player_slot >= _dice_target_arrows.size():
-		return
-	var target_ref = _dice_targets[player_slot]
-	if target_ref == null:
-		return
-	if player_slot >= _dice_nodes.size() or not is_instance_valid(_dice_nodes[player_slot]):
-		return
-	var bar = _enemy_dice_bars.get(target_ref.enemy_index)
-	if bar == null:
-		return
-	var nodes: Array = bar.get("nodes", [])
-	if target_ref.slot_index < 0 or target_ref.slot_index >= nodes.size() or not is_instance_valid(nodes[target_ref.slot_index]):
-		return
-	var p_node = _dice_nodes[player_slot]
-	var e_node = nodes[target_ref.slot_index]
-	var p_center: Vector2 = p_node.global_position + p_node.size * 0.5
-	var e_center: Vector2 = e_node.global_position + e_node.size * 0.5
-	var arrow = PixelArrow.new()
-	_arrow_layer().add_child(arrow)
-	arrow.start_pos = p_center
-	arrow.end_pos = e_center
-	arrow.end_center = e_center
-	arrow.end_size = e_node.size
-	arrow.arc_ratio = 0.30
-	arrow.set_color(PixelStyle.ARROW_BLUE)
-	arrow.is_visible = true
-	arrow.set_meta("player_slot", player_slot)
-	arrow.set_meta("enemy_idx", target_ref.enemy_index)
-	arrow.set_meta("enemy_slot", target_ref.slot_index)
-	arrow.visible = true
-	_dice_target_arrows[player_slot] = arrow
-	arrow.queue_redraw()
-	_rebuild_arrows()
+## 配对归属由战斗层预览。卸下拦截者时，被隐藏的敌方原意图也要恢复。
+func _refresh_plan_arrows() -> void:
+	var clashes: Dictionary = battle_controller.preview_clash_targets()
+	for arrows in _enemy_intent_arrows.values():
+		for arrow in arrows:
+			arrow.set_meta("hidden_by_clash", false)
+	for slot in _dice_nodes.size():
+		var ref = clashes.get(slot, battle_controller.turn_plan.target_at(slot))
+		if clashes.has(slot):
+			for arrow in _enemy_intent_arrows.get(ref.enemy_index, []):
+				if arrow.get_meta("enemy_slot") == ref.slot_index:
+					arrow.set_meta("hidden_by_clash", true)
+		_update_dice_target_arrow(slot, ref, clashes.has(slot))
+	_update_arrow_visibility()
 
-
-func _clear_other_clashes_on(enemy_idx: int, enemy_slot: int, keep_slot: int) -> void:
-	for ps in _clash_arrows.keys():
-		if int(ps) == keep_slot:
-			continue
-		var c = _clash_arrows.get(ps)
-		if c and is_instance_valid(c) and int(c.get_meta("enemy_idx", -1)) == enemy_idx and int(c.get_meta("enemy_slot", -1)) == enemy_slot:
-			_clear_clash_arrow(int(ps))
-			# 被覆盖的那颗骰恢复普通箭头（对拼创建时没有建普通箭头，这里补上）
-			if int(ps) < _dice_target_arrows.size() and (_dice_target_arrows[int(ps)] == null or not is_instance_valid(_dice_target_arrows[int(ps)])):
-				_rebuild_player_normal_arrow(int(ps))
-
-
-func _update_dice_target_arrow(player_slot: int) -> void:
-	if player_slot < 0 or player_slot >= _dice_target_arrows.size():
-		return
-	# 清除旧箭头
+func _update_dice_target_arrow(player_slot: int, target_ref, is_clash: bool) -> void:
 	var old_arrow = _dice_target_arrows[player_slot]
 	if old_arrow and is_instance_valid(old_arrow):
+		if target_ref != null and old_arrow.get_meta("enemy_idx") == target_ref.enemy_index \
+				and old_arrow.get_meta("enemy_slot") == target_ref.slot_index and old_arrow.get_meta("clash") == is_clash:
+			return
+		old_arrow.visible = false
 		old_arrow.queue_free()
 	_dice_target_arrows[player_slot] = null
-	_clear_clash_arrow(player_slot)
-	var target_ref = _dice_targets[player_slot]
 	if target_ref == null:
-		_update_arrow_visibility()
 		return
 	if player_slot >= _dice_nodes.size() or not is_instance_valid(_dice_nodes[player_slot]):
 		return
@@ -962,69 +784,11 @@ func _update_dice_target_arrow(player_slot: int) -> void:
 	var end_pos := _hex_gap_point(e_center, e_node.size, p_center, ARROW_HEX_GAP)
 	var e_idx: int = target_ref.enemy_index
 	var e_slot: int = target_ref.slot_index
-	# 检测双向对拼：敌方骰子也指向此玩家骰子 → 对拼箭头
-	var enemy_arrows = _enemy_intent_arrows.get(e_idx, [])
-
-	var is_clash := false
-	for ea in enemy_arrows:
-		if not ea or not is_instance_valid(ea):
-			continue
-		if ea.get_meta("player_slot", -1) == player_slot and ea.get_meta("enemy_slot", -1) == e_slot:
-			is_clash = true
-			ea.set_meta("hidden_by_clash", true)
-			break
-	if is_clash:
-		_clear_other_clashes_on(e_idx, e_slot, player_slot)
-		var clash = PixelArrow.new()
-		clash.set_clash(true, PixelStyle.ARROW_BLUE, PixelStyle.ARROW_RED)
-		_arrow_layer().add_child(clash)
-		clash.set_points(start_pos, end_pos)
-		clash.set_target(e_center, e_node.size)
-		clash.set_meta("player_slot", player_slot)
-		clash.set_meta("enemy_idx", e_idx)
-		clash.set_meta("enemy_slot", e_slot)
-		clash.set_meta("clash", true)
-		clash.set_meta("ends_at_player", false)
-		_clash_arrows[player_slot] = clash
-		_update_arrow_visibility()
-		return
-	# 检测单向拦截：玩家骰子A指向敌人骰子B，敌人骰子B指向另一玩家骰子C，且A速度>B速度
-	var is_intercept := false
-	for ea in enemy_arrows:
-		if not ea or not is_instance_valid(ea):
-			continue
-		if ea.get_meta("enemy_slot", -1) == e_slot and ea.get_meta("player_slot", -1) != player_slot:
-			var p_speed: int = _dice_speeds[player_slot] if player_slot < _dice_speeds.size() else 1
-			var e_speeds: Array = enemy_bar.get("speeds", [])
-			var e_speed: int = e_speeds[e_slot] if e_slot < e_speeds.size() else 1
-			if p_speed > e_speed:
-				is_intercept = true
-				break
-	if is_intercept:
-		_clear_other_clashes_on(e_idx, e_slot, player_slot)
-		# 隐藏被拦截的敌人意图连线 B→C（B转火打A后，B→C不再显示）
-		for ea in enemy_arrows:
-			if not ea or not is_instance_valid(ea):
-				continue
-			if ea.get_meta("enemy_slot", -1) == e_slot and ea.get_meta("player_slot", -1) != player_slot:
-				ea.visible = false
-				ea.set_meta("hidden_by_clash", true)
-		var clash = PixelArrow.new()
-		clash.set_clash(true, PixelStyle.ARROW_BLUE, PixelStyle.ARROW_RED)
-		_arrow_layer().add_child(clash)
-		clash.set_points(start_pos, end_pos)
-		clash.set_target(e_center, e_node.size)
-		clash.set_meta("player_slot", player_slot)
-		clash.set_meta("enemy_idx", e_idx)
-		clash.set_meta("enemy_slot", e_slot)
-		clash.set_meta("clash", true)
-		clash.set_meta("ends_at_player", false)
-		_clash_arrows[player_slot] = clash
-		_update_arrow_visibility()
-		return
-	# 单向指向：创建玩家DragArrow（蓝色）
 	var arrow = PixelArrow.new()
 	_arrow_layer().add_child(arrow)
+	arrow.set_meta("clash", is_clash)
+	if is_clash:
+		arrow.set_clash(true, PixelStyle.ARROW_BLUE, PixelStyle.ARROW_RED)
 	arrow.start_pos = start_pos
 	arrow.end_pos = end_pos
 	arrow.end_center = e_center
@@ -1038,10 +802,16 @@ func _update_dice_target_arrow(player_slot: int) -> void:
 	arrow.set_meta("ends_at_player", false)
 	arrow.queue_redraw()
 	_dice_target_arrows[player_slot] = arrow
-	_update_arrow_visibility()
+
+func _stop_dice_tween(node: Control) -> void:
+	if node.has_meta("dice_tween"):
+		var tween: Tween = node.get_meta("dice_tween")
+		if tween and tween.is_valid():
+			tween.kill()
+		node.remove_meta("dice_tween")
 
 ## B4: 卡牌缩小飞入骰子动画
-func _fly_card_to_dice(card_node: Control, dice_node: Control, dice_index: int) -> void:
+func _fly_card_to_dice(card_node: Control, dice_node: Control) -> void:
 	# reparent 到 root_node，避免 hand_container 变换导致后续定位错位
 	var gp = card_node.global_position
 	var old_parent = card_node.get_parent()
@@ -1052,7 +822,8 @@ func _fly_card_to_dice(card_node: Control, dice_node: Control, dice_index: int) 
 	card_node.z_index = 100
 	card_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var target_center = dice_node.global_position + dice_node.size / 2
-	var tween = root_node.create_tween()
+	var tween := card_node.create_tween()
+	card_node.set_meta("dice_tween", tween)
 	tween.set_parallel(true)
 	tween.tween_property(card_node, "global_position", target_center - card_node.size * 0.5, 0.3) \
 		.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
@@ -1063,66 +834,7 @@ func _fly_card_to_dice(card_node: Control, dice_node: Control, dice_index: int) 
 		if is_instance_valid(card_node):
 			card_node.visible = false
 			card_node.modulate.a = 1.0  # 恢复透明度供悬浮/结算复用
-		_update_dice_display(dice_index, false, -1)
-		var bc = _get_battle_controller()
-		if bc:
-			update_hand_display(bc.card_system.get_hand())
 	)
-
-## B4: 卸载骰子卡牌
-func _unload_dice_card(index: int, is_enemy: bool, enemy_idx: int) -> void:
-	if is_enemy:
-		var bar_data = _enemy_dice_bars.get(enemy_idx)
-		if bar_data and bar_data.cards[index] != null:
-			bar_data.cards[index] = null
-			_update_dice_display(index, true, enemy_idx)
-		return
-	if index < 0 or index >= _dice_cards.size():
-		return
-	var card: CardData = _dice_cards[index]
-	if card == null:
-		return
-	# 不释放节点，让 update_hand_display 中 _reclaim_card_node_from_dice 回收复用
-	# 卡牌回手牌
-	var bc = _get_battle_controller()
-	if bc:
-		bc.card_system.add_to_hand(card)
-		if bc.ui_controller:
-			bc.ui_controller.update_hand_display(bc.card_system.get_hand())
-	_dice_cards[index] = null
-	_dice_targets[index] = null
-	_awaiting_dice_target = -1
-	_unhighlight_enemy_dice()
-	_update_dice_target_arrow(index)
-	_update_dice_display(index, false, -1)
-
-## B4: 更新骰子显示（仅更新边框装填状态，卡牌悬浮时显示）
-func _update_dice_display(index: int, is_enemy: bool, enemy_idx: int) -> void:
-	var nodes: Array = []
-	var cards: Array = []
-	if is_enemy:
-		var bar_data = _enemy_dice_bars.get(enemy_idx)
-		if not bar_data:
-			return
-		nodes = bar_data.nodes
-		cards = bar_data.cards
-	else:
-		nodes = _dice_nodes
-		cards = _dice_cards
-	if index >= nodes.size():
-		return
-	var card: CardData = cards[index]
-	_apply_dice_style(nodes[index], false, card != null)
-
-## B4: 敌方骰子装载卡牌（AI结算时调用，仅作显示）
-func place_enemy_dice_card(enemy_idx: int, index: int, card: CardData) -> void:
-	var bar_data = _enemy_dice_bars.get(enemy_idx)
-	if not bar_data:
-		return
-	if index < 0 or index >= bar_data.cards.size():
-		return
-	bar_data.cards[index] = card
-	_update_dice_display(index, true, enemy_idx)
 
 ## B4: 骰子悬浮——显示对应卡牌（从骰子冒出）+ 缩放反馈
 func _on_dice_hover(index: int, is_enemy: bool, enemy_idx: int) -> void:
@@ -1134,8 +846,10 @@ func _on_dice_hover(index: int, is_enemy: bool, enemy_idx: int) -> void:
 		if bar_data:
 			if index < bar_data.nodes.size():
 				node = bar_data.nodes[index]
-			if index < bar_data.cards.size():
-				card = bar_data.cards[index]
+			for play in battle_controller.turn_plan.pending_plays:
+				if not play.is_player and play.enemy_index == enemy_idx and play.slot_index == index:
+					card = play.card
+					break
 			if card and node:
 				# 敌人卡牌：复用已存储的节点或实例化
 				if index < bar_data.card_nodes.size() and bar_data.card_nodes[index] and is_instance_valid(bar_data.card_nodes[index]):
@@ -1150,8 +864,6 @@ func _on_dice_hover(index: int, is_enemy: bool, enemy_idx: int) -> void:
 	else:
 		if index < _dice_nodes.size():
 			node = _dice_nodes[index]
-		if index < _dice_cards.size():
-			card = _dice_cards[index]
 		if index < _dice_card_nodes.size():
 			card_node = _dice_card_nodes[index]
 	if node is DiceHex:
@@ -1187,6 +899,7 @@ func _on_dice_unhover(index: int = -1, is_enemy: bool = false, enemy_idx: int = 
 ## 悬浮预览的终态缩放：1.0 = 130×170（0.5 的整数倍）。原来 0.5 太小，卡名和数值都读不出来。
 const DICE_PREVIEW_SCALE := 1.0
 func _show_dice_card_preview(card_node: Control, dice_node: Control) -> void:
+	_stop_dice_tween(card_node)
 	card_node.visible = true
 	card_node.modulate.a = 1.0  # 恢复透明度（飞入骰子时降到了0.3）
 	card_node.z_index = 500
@@ -1208,7 +921,8 @@ func _show_dice_card_preview(card_node: Control, dice_node: Control) -> void:
 		target_pos.x = vp_size.x - card_w
 	if target_pos.y < 0:
 		target_pos.y = dice_node.global_position.y + dice_node.size.y + 8
-	var tw = root_node.create_tween()
+	var tw := card_node.create_tween()
+	card_node.set_meta("dice_tween", tw)
 	tw.set_parallel(true)
 	tw.tween_property(card_node, "scale", Vector2(DICE_PREVIEW_SCALE, DICE_PREVIEW_SCALE), 0.2) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
@@ -1231,49 +945,23 @@ func _shake_card(card_node: Control) -> void:
 func _show_state_hint(text: String) -> void:
 	show_state_message(text, 1.0)
 
-## 检查是否有攻击卡未选择对拼目标（single_enemy 卡的 _dice_targets 为空）
-func has_unresolved_dice_targets() -> bool:
-	for i in _dice_cards.size():
-		var card: CardData = _dice_cards[i]
-		if card == null:
-			continue
-		if card.target_type == "single_enemy":
-			var td = _dice_targets[i] if i < _dice_targets.size() else null
-			if td == null:
-				return true
-	return false
-
-## B4: 获取玩家装载的出牌列表
-func get_loaded_plays() -> Array:
-	var plays: Array = []
-	for i in _dice_cards.size():
-		var card: CardData = _dice_cards[i]
-		if card != null:
-			var target = null
-			var target_dice = _dice_targets[i] if i < _dice_targets.size() else null
-			var bc = _get_battle_controller()
-			if bc:
-				if card.target_type == "self":
-					target = bc.player_manager
-				elif card.target_type == "single_enemy":
-					if target_dice != null and not target_dice.is_player:
-						var e_idx = target_dice.enemy_index
-						var enemies = bc.enemy_system.get_all_enemies()
-						if e_idx >= 0 and e_idx < enemies.size() and not enemies[e_idx].is_dead:
-							target = enemies[e_idx]
-
-			plays.append({"card": card, "target": target, "target_dice": target_dice, "slot_index": i, "speed": _dice_speeds[i] if i < _dice_speeds.size() else 1})
-	return plays
-
 ## B4: 隐藏骰子栏（结算前调用，保留卡牌节点供结算动画复用）
 func hide_dice_bar_ui() -> void:
 	if _dice_bar and is_instance_valid(_dice_bar):
 		_dice_bar.queue_free()
 	_dice_bar = null
 	_dice_nodes.clear()
-	_active_dice_index = -1
+	for node in _dice_card_nodes:
+		if is_instance_valid(node):
+			_stop_dice_tween(node)
+			node.visible = false
+	_hovered_dice = null
 	for enemy_idx in _enemy_dice_bars.keys():
 		var bar_data = _enemy_dice_bars[enemy_idx]
+		for node in bar_data.card_nodes:
+			if is_instance_valid(node):
+				_stop_dice_tween(node)
+				node.visible = false
 		if bar_data.bar and is_instance_valid(bar_data.bar):
 			bar_data.bar.queue_free()
 
@@ -1282,16 +970,12 @@ func clear_dice_card_nodes() -> void:
 	for node in _dice_card_nodes:
 		if node and is_instance_valid(node):
 			node.queue_free()
-	_dice_cards.clear()
-	_dice_targets.clear()
-	_awaiting_dice_target = -1
 	_unhighlight_enemy_dice()
 	for arrow in _dice_target_arrows:
 		if arrow and is_instance_valid(arrow):
 			arrow.queue_free()
 	_dice_target_arrows.clear()
 	_dice_card_nodes.clear()
-	_clear_all_clash_arrows()
 	clear_all_enemy_intents()
 	for enemy_idx in _enemy_dice_bars.keys():
 		var bar_data = _enemy_dice_bars[enemy_idx]
@@ -1304,19 +988,6 @@ func clear_dice_card_nodes() -> void:
 func clear_dice_ui() -> void:
 	hide_dice_bar_ui()
 	clear_dice_card_nodes()
-
-## B4: 获取BattleController（优先使用注入的引用，否则遍历场景树兜底查找）
-func _get_battle_controller():
-	if battle_controller and is_instance_valid(battle_controller):
-		return battle_controller
-	var root = root_node.get_tree().root
-	for child in root.get_children():
-		if child.name == "BattleScene":
-			battle_controller = child.get("battle_controller")
-			return battle_controller
-	return null
-
-
 
 ## 弹出飘字：kind = "damage"(红) / "heal"(绿) / "block"(蓝)
 ## 飘字挂到 root_node（稳定层），避免目标节点被销毁时飘字一同消失（修复击杀飘字 bug）
@@ -1417,12 +1088,6 @@ func flash_player_area(amount: int) -> void:
 	_player_flash_tween.tween_property(_player_slot, "modulate", flash_color, 0.05)
 	_player_flash_tween.tween_property(_player_slot, "modulate", Color.WHITE, 0.15)
 
-func remove_card_from_hand(card: CardData) -> void:
-	if current_hand_cards.has(card):
-		var node = current_hand_cards[card]
-		node.queue_free()
-		current_hand_cards.erase(card)
-
 func set_interactive(enabled: bool) -> void:
 	for card_node in current_hand_cards.values():
 		card_node.mouse_filter = Control.MOUSE_FILTER_STOP if enabled else Control.MOUSE_FILTER_IGNORE
@@ -1460,7 +1125,13 @@ func _on_end_turn_pressed() -> void:
 func _on_root_input_close_detail(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_close_detail_panel()
-		deactivate_dice_and_hide_hand()
+		if _card_select_active:
+			return
+		var slot: int = battle_controller.turn_plan.active_slot
+		if slot >= 0:
+			battle_controller.request_select_dice(slot)
+		else:
+			set_hand_visible(false)
 
 ## 关闭详细信息框：side 为空则关闭两侧，否则只关指定侧。
 ## immediate=true 时立即 free（用于点击角色替换旧窗口，避免动画期间多窗口并存）；
@@ -1650,7 +1321,8 @@ func _open_actor_detail(actor, node: Control, is_player: bool) -> void:
 		_add_detail_sprite(content, sprite.texture)
 	_add_detail_hp_bar(content, actor.current_hp, actor.max_hp)
 	_add_detail_line(content, "护甲: %d" % actor.block, Color(0.45, 0.75, 1.0))
-	_add_detail_energy_dots(content, actor.energy, actor.max_energy)
+	var available := maxi(battle_controller.turn_plan.available_energy(), 0) if is_player else int(actor.energy)
+	_add_detail_energy_dots(content, available, actor.max_energy, actor.energy - available)
 	_add_detail_line(content, "槽位: %d" % actor.slots)
 	_add_detail_line(content, "速度: %d~%d" % [actor.speed_min, actor.speed_max])
 	# 力量显示，敌人无该属性则取 0
@@ -1697,10 +1369,6 @@ func detach_card_node(card: CardData) -> Control:
 	if node:
 		current_hand_cards.erase(card)
 	return node
-
-## 打出失败时把节点放回手牌映射，供后续重排恢复
-func reattach_card_node(card: CardData, card_node: Control) -> void:
-	current_hand_cards[card] = card_node
 
 ## 获取弃牌堆标签的屏幕中心位置（卡牌打出后飞向的终点）
 func get_discard_pile_global_pos() -> Vector2:
@@ -1754,20 +1422,16 @@ func _apply_drag_arrow_target(hover_target) -> void:
 	drag_arrow.set_target(node.global_position + node.size * 0.5, node.size)
 
 func _on_card_drag_ended(card: CardData, end_pos: Vector2) -> void:
-	# 即使非拖拽（如选中→瞄准→释放），也先检查目标并装载
+	# 无目标牌的 card_play_requested 已提交并清掉拖拽；随后到来的释放不再提交。
+	if not is_dragging and drag_card_node == null:
+		return
 	var target = _get_target_at_position(end_pos)
 	if target:
 		# 拖拽到敌方骰子：装载到玩家骰子 + 选敌方骰子作为目标
 		if target is Dictionary and target.get("type") == "enemy_dice":
-			var bc = _get_battle_controller()
-			if bc and bc.state_machine.is_player_select() and has_active_dice():
-				var play_result: Dictionary = bc.request_play_card(card, -1, drag_card_node)
-				if play_result.get("ok", false):
-					if _awaiting_dice_target >= 0:
-						bc.request_select_target(target.enemy_index, target.slot_index)
-			else:
-				if drag_card_node and drag_card_node.has_method("reset_position"):
-					drag_card_node.reset_position()
+			var result: Dictionary = battle_controller.request_play_card(card, -1, target)
+			if not result.ok and drag_card_node:
+				drag_card_node.reset_position()
 			_clear_drag_state()
 			return
 		card_dropped.emit(card, target)
@@ -1875,19 +1539,15 @@ func ensure_cards_layout_state() -> void:
 		update_hand_display(last_hand)
 
 
-func is_card_select_active() -> bool:
-	return _card_select_active
-
 func get_card_node(card: CardData) -> Control:
 	return current_hand_cards.get(card)
 
-func enter_card_select_mode(prompt: String, min_select: int, max_select: int, callback: Callable, show_cancel: bool = true, auto_confirm: bool = false) -> void:
-	_card_select_active = true
-	_card_select_min = min_select
-	_card_select_max = max_select
+func enter_card_select_mode() -> void:
+	var choice = battle_controller.effect_resolver.selection
+	_hand_was_visible = _hand_visible
 	_card_selected_cards.clear()
-	_card_select_callback = callback
-	_card_select_auto_confirm = auto_confirm
+	update_hand_display(choice.options())
+	set_hand_visible(true)
 	
 	var bar = HBoxContainer.new()
 	bar.name = "CardSelectBar"
@@ -1912,27 +1572,24 @@ func enter_card_select_mode(prompt: String, min_select: int, max_select: int, ca
 	bar.add_child(inner)
 	
 	_card_select_info_label = Label.new()
-	_card_select_info_label.text = prompt
 	_card_select_info_label.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
 	_card_select_info_label.add_theme_color_override("font_color", PixelStyle.GOLD_L)
 	inner.add_child(_card_select_info_label)
 	
-	if not auto_confirm:
-		_card_select_confirm_btn = Button.new()
-		_card_select_confirm_btn.text = "确认"
-		_card_select_confirm_btn.custom_minimum_size = Vector2(100, 32)
-		_card_select_confirm_btn.pressed.connect(_on_card_select_confirm)
-		inner.add_child(_card_select_confirm_btn)
-		UIStyle.attach_button_anim(_card_select_confirm_btn)
-	
-	if show_cancel:
-		var cancel_btn = Button.new()
-		cancel_btn.name = "CancelBtn"
-		cancel_btn.text = "跳过"
-		cancel_btn.custom_minimum_size = Vector2(100, 32)
-		cancel_btn.pressed.connect(_on_card_select_cancel)
-		inner.add_child(cancel_btn)
-		UIStyle.attach_button_anim(cancel_btn)
+	_card_select_confirm_btn = Button.new()
+	_card_select_confirm_btn.text = "确认"
+	_card_select_confirm_btn.custom_minimum_size = Vector2(100, 32)
+	_card_select_confirm_btn.pressed.connect(_on_card_select_confirm)
+	inner.add_child(_card_select_confirm_btn)
+	UIStyle.attach_button_anim(_card_select_confirm_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.name = "CancelBtn"
+	cancel_btn.text = "跳过"
+	cancel_btn.custom_minimum_size = Vector2(100, 32)
+	cancel_btn.pressed.connect(_on_card_select_cancel)
+	inner.add_child(cancel_btn)
+	UIStyle.attach_button_anim(cancel_btn)
 	
 	_update_card_select_ui()
 	
@@ -1960,14 +1617,11 @@ func _toggle_card_selection(card: CardData) -> void:
 		_card_selected_cards.erase(card)
 		_deselect_card(card)
 	else:
-		if _card_selected_cards.size() >= _card_select_max:
+		if _card_selected_cards.size() >= battle_controller.effect_resolver.selection.maximum:
 			return
 		_card_selected_cards.append(card)
 		_select_card(card)
 	_update_card_select_ui()
-	# 选中即确认：达到最少选择数立即提交（弃牌攻击选中 1 张即弃）
-	if _card_select_auto_confirm and _card_selected_cards.size() >= _card_select_min:
-		_on_card_select_confirm()
 
 func _select_card(card: CardData) -> void:
 	var card_node = current_hand_cards.get(card)
@@ -2028,40 +1682,27 @@ func _deselect_card(card: CardData) -> void:
 	_reposition_selected_cards()
 
 func _update_card_select_ui() -> void:
+	var choice = battle_controller.effect_resolver.selection
 	if _card_select_info_label:
 		var count = _card_selected_cards.size()
-		_card_select_info_label.text = "已选 %d / %d（至少%d张）" % [count, _card_select_max, _card_select_min]
+		_card_select_info_label.text = "%s  已选 %d / %d" % [choice.prompt, count, choice.maximum]
 	
 	if _card_select_confirm_btn:
-		_card_select_confirm_btn.disabled = _card_selected_cards.size() < _card_select_min
+		_card_select_confirm_btn.disabled = _card_selected_cards.size() < choice.minimum
 
 func _on_card_select_confirm() -> void:
-	if _card_selected_cards.size() < _card_select_min:
-		return
-	
-	var selected = _card_selected_cards.duplicate()
-	_exit_card_select_mode()
-	
-	if _card_select_callback.is_valid():
-		_card_select_callback.call(selected)
+	var result: Dictionary = battle_controller.effect_resolver.selection.submit(_card_selected_cards)
+	if not result.ok:
+		show_state_message("请重新选择卡牌")
 
 
 func _on_card_select_cancel() -> void:
-	_card_selected_cards.clear()
-	for card in current_hand_cards:
-		_deselect_card(card)
-	
-	if _card_select_min == 0:
-		_on_card_select_confirm()
-	else:
-		_exit_card_select_mode()
+	battle_controller.effect_resolver.selection.submit([])
 
-func _exit_card_select_mode() -> void:
-	_card_select_active = false
-	
-
+func exit_card_select_mode() -> void:
+	var planning: bool = battle_controller.state_machine.is_player_select()
 	if end_turn_button:
-		end_turn_button.disabled = false
+		end_turn_button.disabled = not planning
 	
 	for card in current_hand_cards:
 		var card_node = current_hand_cards[card]
@@ -2070,14 +1711,18 @@ func _exit_card_select_mode() -> void:
 				card_node.card_clicked.disconnect(_on_card_select_card_clicked)
 			if card_node.has_method("set") and "is_select_mode" in card_node:
 				card_node.is_select_mode = false
+			if card in _card_selected_cards:
+				card_node.reset_state_only()
 	
 	if _card_select_staging and is_instance_valid(_card_select_staging):
 		_card_select_staging.queue_free()
 	_card_select_staging = null
 	_card_select_confirm_btn = null
-	_card_select_auto_confirm = false
 	_card_select_info_label = null
 	_card_selected_cards.clear()
+	update_hand_display(battle_controller.card_system.get_hand())
+	set_interactive(planning)
+	set_hand_visible(_hand_was_visible)
 ## ==========================================
 ## B4: 新流程UI方法
 ## ==========================================
@@ -2183,6 +1828,8 @@ func create_pixel_panel() -> PanelContainer:
 func show_enemy_intent(enemy_idx: int, plays: Array) -> void:
 	# 先清除该敌人旧的意图箭头
 	_clear_enemy_intent_arrows(enemy_idx)
+	for play in plays:
+		_apply_dice_style(_enemy_dice_bars[enemy_idx].nodes[play.slot_index], false, true)
 	# 等待两帧让骰子栏布局完成后再创建箭头，避免global_position为(0,0)
 	await root_node.get_tree().process_frame
 	await root_node.get_tree().process_frame
@@ -2197,6 +1844,7 @@ func show_enemy_intent(enemy_idx: int, plays: Array) -> void:
 		if arrow:
 			arrows.append(arrow)
 	_enemy_intent_arrows[enemy_idx] = arrows
+	_update_arrow_visibility()
 
 
 ## 清除所有敌人意图显示
@@ -2204,7 +1852,6 @@ func clear_all_enemy_intents() -> void:
 	for enemy_idx in _enemy_intent_arrows.keys():
 		_clear_enemy_intent_arrows(enemy_idx)
 	_enemy_intent_arrows.clear()
-	_clear_all_clash_arrows()
 
 ## 清除指定敌人的意图箭头
 func _clear_enemy_intent_arrows(enemy_idx: int) -> void:
@@ -2214,33 +1861,6 @@ func _clear_enemy_intent_arrows(enemy_idx: int) -> void:
 			if arrow and is_instance_valid(arrow):
 				arrow.queue_free()
 	_enemy_intent_arrows.erase(enemy_idx)
-
-## 清除指定玩家骰子的对拼连线，并恢复被隐藏的DragArrow
-func _clear_clash_arrow(player_slot: int) -> void:
-	var clash = _clash_arrows.get(player_slot)
-	if clash and is_instance_valid(clash):
-		clash.queue_free()
-	_clash_arrows.erase(player_slot)
-	# 恢复被此对拼隐藏的玩家DragArrow
-	var p_arrow = _dice_target_arrows[player_slot] if player_slot < _dice_target_arrows.size() else null
-	if p_arrow and is_instance_valid(p_arrow) and p_arrow.get_meta("hidden_by_clash", false):
-		p_arrow.visible = true
-		p_arrow.set_meta("hidden_by_clash", false)
-	# 恢复被此对拼隐藏的敌方DragArrow
-	for enemy_idx in _enemy_intent_arrows.keys():
-		var arrows = _enemy_intent_arrows[enemy_idx]
-		for ea in arrows:
-			if ea and is_instance_valid(ea) and ea.get_meta("hidden_by_clash", false) and ea.get_meta("player_slot", -1) == player_slot:
-				ea.visible = true
-				ea.set_meta("hidden_by_clash", false)
-
-## 清除所有对拼连线
-func _clear_all_clash_arrows() -> void:
-	for ps in _clash_arrows.keys():
-		var clash = _clash_arrows[ps]
-		if clash and is_instance_valid(clash):
-			clash.queue_free()
-	_clash_arrows.clear()
 
 ## 收集所有连线节点（DragArrow + 对拼箭头）
 func _get_all_arrows() -> Array:
@@ -2252,10 +1872,6 @@ func _get_all_arrows() -> Array:
 		for a in _enemy_intent_arrows[enemy_idx]:
 			if a and is_instance_valid(a):
 				arrows.append(a)
-	for ps in _clash_arrows:
-		var c = _clash_arrows[ps]
-		if c and is_instance_valid(c):
-			arrows.append(c)
 	return arrows
 
 ## 判断连线是否与指定骰子相关
@@ -2272,6 +1888,7 @@ func _is_arrow_related_to_dice(arrow: Control, is_enemy: bool, enemy_idx: int, s
 
 ## 更新所有连线可见性：平时隐藏，悬浮/选中骰子时显示相关连线
 func _update_arrow_visibility() -> void:
+	var active_slot: int = battle_controller.turn_plan.active_slot
 	for arrow in _get_all_arrows():
 		if arrow.get_meta("hidden_by_clash", false):
 			arrow.visible = false
@@ -2280,8 +1897,8 @@ func _update_arrow_visibility() -> void:
 		if _hovered_dice != null:
 			if _is_arrow_related_to_dice(arrow, _hovered_dice.is_enemy, _hovered_dice.enemy_idx, _hovered_dice.slot):
 				show = true
-		if not show and _active_dice_index >= 0:
-			if _is_arrow_related_to_dice(arrow, false, -1, _active_dice_index):
+		if not show and active_slot >= 0:
+			if _is_arrow_related_to_dice(arrow, false, -1, active_slot):
 				show = true
 		arrow.visible = show
 	_rebuild_arrows()
@@ -2390,94 +2007,6 @@ func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: in
 	# 敌方意图箭头同样退到六边形外缘 + 4px
 	var start_pos := _hex_gap_point(e_center, e_node.size, p_center, ARROW_HEX_GAP)
 	var end_pos := _hex_gap_point(p_center, p_node.size, e_center, ARROW_HEX_GAP)
-	var e_speeds: Array = bar_data.get("speeds", [])
-	var e_speed: int = e_speeds[enemy_slot] if enemy_slot < e_speeds.size() else 1
-	# 检测双向对拼：玩家骰子也指向此敌方骰子 → 用一整条对拼箭头替代两个DragArrow
-	var p_target = _dice_targets[player_slot] if player_slot < _dice_targets.size() else null
-	if p_target != null and p_target.get("enemy_index") == enemy_idx and p_target.get("slot_index") == enemy_slot:
-		# 隐藏已存在的玩家DragArrow（不销毁，对拼箭头清除后可恢复）
-		var p_arrow = _dice_target_arrows[player_slot] if player_slot < _dice_target_arrows.size() else null
-		if p_arrow and is_instance_valid(p_arrow):
-			p_arrow.visible = false
-			p_arrow.set_meta("hidden_by_clash", true)
-		_clear_clash_arrow(player_slot)
-		var clash = PixelArrow.new()
-		clash.set_clash(true, PixelStyle.ARROW_BLUE, PixelStyle.ARROW_RED)
-		_arrow_layer().add_child(clash)
-		clash.set_points(end_pos, start_pos)
-		clash.set_target(p_center, p_node.size)
-		clash.set_meta("player_slot", player_slot)
-		clash.set_meta("enemy_idx", enemy_idx)
-		clash.set_meta("enemy_slot", enemy_slot)
-		clash.set_meta("clash", true)
-		_clash_arrows[player_slot] = clash
-		# 仍创建敌方DragArrow但隐藏（保留引用，对拼箭头清除后恢复显示）
-		var arrow_hidden = PixelArrow.new()
-		_arrow_layer().add_child(arrow_hidden)
-		arrow_hidden.start_pos = start_pos
-		arrow_hidden.end_pos = end_pos
-		arrow_hidden.end_center = p_center
-		arrow_hidden.end_size = p_node.size
-		arrow_hidden.is_visible = true
-		arrow_hidden.set_color(PixelStyle.ARROW_RED)
-		arrow_hidden.is_dashed = true        ## 敌方箭头 = 静态虚线（替代旧的 1px 脉动，不闪）
-		arrow_hidden.set_meta("enemy_idx", enemy_idx)
-		arrow_hidden.set_meta("enemy_slot", enemy_slot)
-		arrow_hidden.set_meta("player_slot", player_slot)
-		arrow_hidden.set_meta("ends_at_player", true)
-		arrow_hidden.set_meta("hidden_by_clash", true)
-		arrow_hidden.visible = false
-		arrow_hidden.queue_redraw()
-		_update_arrow_visibility()
-		return arrow_hidden
-	# 检测单向拦截：敌人骰子B指向玩家骰子C，存在另一玩家骰子A（A≠C）指向敌人骰子B，且A速度>B速度
-	# 拦截时B转火打A，B→C连线隐藏，A↔B对拼连线由_update_dice_target_arrow(A)或此处负责创建
-	var interceptor_slot: int = -1
-	for a_slot in range(_dice_targets.size()):
-		if a_slot == player_slot:
-			continue
-		var a_target = _dice_targets[a_slot]
-		if a_target == null:
-			continue
-		if a_target.get("enemy_index") == enemy_idx and a_target.get("slot_index") == enemy_slot:
-			var a_speed: int = _dice_speeds[a_slot] if a_slot < _dice_speeds.size() else 1
-			if a_speed > e_speed:
-				interceptor_slot = a_slot
-				break
-	if interceptor_slot >= 0:
-		# 确保A↔B的对拼箭头存在（可能已由_update_dice_target_arrow(A)创建）
-		var existing_clash = _clash_arrows.get(interceptor_slot)
-		if not existing_clash or not is_instance_valid(existing_clash):
-			var a_start_pos = _dice_nodes[interceptor_slot].global_position + _dice_nodes[interceptor_slot].size * 0.5
-			var clash = PixelArrow.new()
-			clash.set_clash(true, PixelStyle.ARROW_BLUE, PixelStyle.ARROW_RED)
-			_arrow_layer().add_child(clash)
-			clash.set_points(a_start_pos, start_pos)
-			clash.set_target(e_center, e_node.size)
-			clash.set_meta("player_slot", interceptor_slot)
-			clash.set_meta("enemy_idx", enemy_idx)
-			clash.set_meta("enemy_slot", enemy_slot)
-			clash.set_meta("clash", true)
-			_clash_arrows[interceptor_slot] = clash
-		# 创建B→C的DragArrow但隐藏（B转火后B→C不显示，保留引用以便拦截解除时恢复）
-		var arrow_i = PixelArrow.new()
-		_arrow_layer().add_child(arrow_i)
-		arrow_i.start_pos = start_pos
-		arrow_i.end_pos = end_pos
-		arrow_i.end_center = p_center
-		arrow_i.end_size = p_node.size
-		arrow_i.is_visible = true
-		arrow_i.set_color(PixelStyle.ARROW_RED)
-		arrow_i.is_dashed = true
-		arrow_i.set_meta("enemy_idx", enemy_idx)
-		arrow_i.set_meta("enemy_slot", enemy_slot)
-		arrow_i.set_meta("player_slot", player_slot)
-		arrow_i.set_meta("ends_at_player", true)
-		arrow_i.set_meta("hidden_by_clash", true)
-		arrow_i.visible = false
-		arrow_i.queue_redraw()
-		_update_arrow_visibility()
-		return arrow_i
 	# 单向指向：创建敌方DragArrow（红色 + 静态虚线）
 	var arrow = PixelArrow.new()
 	_arrow_layer().add_child(arrow)
@@ -2494,7 +2023,6 @@ func _create_enemy_intent_arrow(enemy_idx: int, enemy_slot: int, player_slot: in
 	arrow.set_meta("player_slot", player_slot)
 	arrow.set_meta("ends_at_player", true)
 	arrow.queue_redraw()
-	_update_arrow_visibility()
 	return arrow
 
 ## 更新能量显示（圆点UI：亮=可用, 灰=本回合已用, 暗=不可用）
@@ -2523,7 +2051,3 @@ func _create_energy_dot(state: String) -> Control:
 	dot.custom_minimum_size = Vector2(7, 7)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return dot
-
-## 更新槽位/速度显示（常态不显示，仅详细信息框使用）
-func update_slots_display(slots: int, speeds: Array) -> void:
-	pass

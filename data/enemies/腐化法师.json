@@ -5,7 +5,8 @@
     "deck": [
         {"card_id": "必然杀", "count": 2},
         {"card_id": "批命", "count": 2},
-        {"card_id": "寒芒出鞘", "count": 2},
+        {"card_id": "重斩", "count": 1},
+        {"card_id": "铁壁", "count": 1},
         {"card_id": "格挡", "count": 1},
         {"card_id": "斩击", "count": 2}
     ],

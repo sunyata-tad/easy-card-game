@@ -178,6 +178,8 @@ PassiveEffects.register("immortal_awaken", func(params: Dictionary, ctx: Diction
 
 ### 7.2 P-2「造成伤害时，对目标施加一层 xx buff」
 
+> **版本说明（2026-12-31 对账）**：以下样例不是已注册内容。§7.2–7.3 的「缺钩子 / 缺 target」是 12 月初调研记录，实际已补，见 [framework-gaps.md](framework-gaps.md) 与 [战斗规则 §6.1](battle-rules.md)。
+
 ```json
 {
   "id": "burn_on_hit",
@@ -222,6 +224,8 @@ PassiveEffects.register("immortal_awaken", func(params: Dictionary, ctx: Diction
 ---
 
 ## 8. 实现路线修订（2026-12-04 主人定：**被动 = 常驻 buff**）
+
+> 2026-12-31：`BuffEffects.register` 的 `preview_safe` 默认关闭，仅允许纯修正开启。`BuffManager` 把许可交给 `HookChain`；预演不靠每个副作用自己记得提前返回。见 [引擎运行规范 §5、§7](architecture.md)。
 
 原来的 §6 把它当成一个新物种（PassiveData / PassiveManager），方向错了。按主人的定义：
 

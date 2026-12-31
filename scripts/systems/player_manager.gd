@@ -25,14 +25,12 @@ var hook_chain: HookChain      ## 钩子链
 var relic_manager: RelicManager ## 遗物管理器（规则改变来源）
 
 var is_dead: bool = false      ## 是否已死亡
-var selected_target: EnemyUnit = null  ## 当前选中的敌人对象
 
 signal hp_changed(current: int, maximum: int)    ## 血量变化
 signal block_changed(amount: int)                ## 格挡值变化
 signal energy_changed(current: int, maximum: int) ## 能量变化
 signal max_hp_changed(old_max: int, new_max: int) ## 最大血量变化（涌现点：max_hp 增减时触发反应）
 signal player_died()                             ## 玩家死亡
-## [未连接] 玩家受伤通知。若已连接接收方，请删除此标记注释。
 signal player_damaged(amount: int)               ## 玩家受到伤害
 signal blocked(amount: int)                      ## 格挡抵消了伤害（发出被抵消的量，供格挡特效/反应注入）
 ## [未连接] 玩家治疗通知。若已连接接收方，请删除此标记注释。
@@ -44,8 +42,13 @@ func _init(initial_max_hp: int = 80):
 	current_hp = max_hp
 	hook_chain = HookChain.new()
 	hook_chain.owner_side = "player"   # 钩子日志给被动图标分色用
+	hook_chain.register(HookRegistry.HOOK_ON_KILL_ENEMY, _on_kill_enemy, 100, "kill_max_hp")
 	buff_manager = BuffManager.new(hook_chain)
 	relic_manager = RelicManager.new(self)
+
+func _on_kill_enemy(value, ctx: Dictionary):
+	increase_max_hp(int(ctx.get("max_hp_gain", 0)))
+	return value
 
 ## 获取当前力量值 = 力量 buff 的层数
 ## 力量属性已删除（见 doc/battle-rules.md §2）：没有裸属性，只剩这个纯 buff。
@@ -118,17 +121,19 @@ func heal(amount: int) -> int:
 func reset_block() -> void: block = 0; block_changed.emit(block)
 
 ## 消耗能量，不足时返回false
-func spend_energy(amount: int) -> bool:
-	if energy < amount:
+func spend_energy(amount: int, notify: bool = true) -> bool:
+	if amount < 0 or energy < amount:
 		return false
 	energy -= amount
-	energy_changed.emit(energy, max_energy)
+	if notify:
+		energy_changed.emit(energy, max_energy)
 	return true
 
 ## 恢复能量（不超过上限）
-func restore_energy(amount: int) -> void:
+func restore_energy(amount: int, notify: bool = true) -> void:
 	energy = mini(energy + amount, max_energy)
-	energy_changed.emit(energy, max_energy)
+	if notify:
+		energy_changed.emit(energy, max_energy)
 
 ## 回合开始恢复能量
 func regen_energy() -> void:

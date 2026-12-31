@@ -145,19 +145,18 @@ func _start_new_game():
 
 ## 从已保存的卡组加载牌组，无卡组时使用默认 starter deck
 func _load_player_deck():
-	var dm_script = load("res://scripts/deck_manager.gd")
-	var dm = dm_script.new()
+	const DeckManager := preload("res://scripts/deck_manager.gd")
+	var dm := DeckManager.new()
 	var names = dm.get_all_deck_names()
-	if names.is_empty():
-		return
-	var deck_data = dm.load_deck(names[0])
+	var deck_data := dm.load_deck(names[0]) if not names.is_empty() else {}
+	dm.free()
 	if deck_data.is_empty():
 		return
-	var card_db = GameData.card_database
-	var cards = deck_data.get("cards", [])
-	if cards.is_empty():
+	var check := DeckManager.validate_deck(deck_data.cards)
+	if not check.valid:
+		push_warning("未使用最近的卡组：%s" % check.error)
 		return
-	GameData.player_deck = card_db.create_deck(cards)
+	GameData.player_deck = GameData.card_database.create_deck(deck_data.cards)
 
 
 ## 继续游戏：读取存档，根据进度跳转到对应场景

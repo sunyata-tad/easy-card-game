@@ -74,13 +74,13 @@ func _register_buff_hook(buff: BuffData) -> void:
 	# ② 再走现有 if 链（现有 6 个 buff 行为不变；两边都有就都注册）
 	match buff.id:
 		"strength":
-			hook_chain.register(HookRegistry.HOOK_CALC_ADD, func(v, _c): return v + buff.stacks, 10, _hook_id("strength"), owner)
+			hook_chain.register(HookRegistry.HOOK_CALC_ADD, func(v, _c): return v + buff.stacks, 10, _hook_id("strength"), owner, true)
 		"weak":
-			hook_chain.register(HookRegistry.HOOK_CALC_FINAL, func(v, _c): return maxi(1, int(v * 0.75)), 20, _hook_id("weak"), owner)
+			hook_chain.register(HookRegistry.HOOK_CALC_FINAL, func(v, _c): return maxi(1, int(v * 0.75)), 20, _hook_id("weak"), owner, true)
 		"vulnerable":
-			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_TAKEN, func(v, _c): return maxi(1, int(v * 1.5)), 20, _hook_id("vulnerable"), owner)
+			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_TAKEN, func(v, _c): return maxi(1, int(v * 1.5)), 20, _hook_id("vulnerable"), owner, true)
 		"ignore_block":
-			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_START, func(v, c): c["ignore_block"] = true; return v, 50, _hook_id("ignore_block"), owner)
+			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_START, func(v, c): c["ignore_block"] = true; return v, 50, _hook_id("ignore_block"), owner, true)
 		"no_discard":
 			hook_chain.register(HookRegistry.HOOK_CHECK_DISCARD, func(v, c): c["block_discard"] = true; return v, 100, _hook_id("no_discard"), owner)
 		"after_image":
@@ -89,9 +89,9 @@ func _register_buff_hook(buff: BuffData) -> void:
 				if not DamageSource.ctx_has_unit_source(c):
 					return v
 				c["max_hp_reduction"] = v
-				return v, 10, _hook_id("after_image"), owner)
+				return v, 10, _hook_id("after_image"), owner, true)
 		"thin_burial":
-			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_HIT, func(v, c): c["prevent_target_death"] = true; return v, 60, _hook_id("thin_burial"), owner)
+			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_HIT, func(v, c): c["prevent_target_death"] = true; return v, 60, _hook_id("thin_burial"), owner, true)
 
 ## 钩子日志用的"生效效果"一句话：优先 buffs.json 的 source_annotation.text（数据驱动），
 ## 没有就用 description 的第一句；{stacks} 已替换，去换行，最长 24 字。
@@ -156,7 +156,8 @@ func _register_declared_hooks(buff: BuffData, owner: Dictionary = {}) -> void:
 			hook_owner = owner.duplicate()
 			hook_owner["effect"] = hook_label
 			hook_owner.erase("effect_fn")
-		target_chain.register(hook_name, cb, int(entry.get("priority", 0)), hook_id, hook_owner)
+		target_chain.register(hook_name, cb, int(entry.get("priority", 0)), hook_id, hook_owner,
+			BuffEffectsScript.can_preview(effect_name))
 		registered.append([hook_name, hook_id, is_flow])
 	if not registered.is_empty():
 		_dynamic_hook_ids[buff.id] = registered

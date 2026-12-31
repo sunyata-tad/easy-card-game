@@ -95,6 +95,8 @@ func duplicate() -> CardData:
 
 ## 判断出牌条件是否满足（当前支持 hp_below_percent：生命低于最大值的 X%）
 func can_play(player = null) -> bool:
+	if cost < 0:
+		return false
 	if play_condition.is_empty():
 		return true
 	match play_condition.get("type", ""):
@@ -122,7 +124,7 @@ func has_all_tags(check_tags: Array) -> bool:
 			return false
 	return true
 
-## 是否声明"不参与对拼"（数据标签 NoClash；卡面/详情显示「不参与对拼」）
+## 是否声明"不参与对拼"（数据标签 NoClash；不在卡面显示）
 func is_no_clash() -> bool:
 	return has_tag("NoClash")
 

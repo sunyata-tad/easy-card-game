@@ -24,9 +24,10 @@ const BATTLE_SCENE_PATH := "res://scenes/BattleScene.tscn"
 const GOLDEN_PATH := "res://scripts/test/golden/battle_baseline.json"
 const HarnessAssert := preload("res://scripts/test/harness_assert.gd")
 const LogTail := preload("res://scripts/test/log_tail.gd")
+const BattleRequestCases := preload("res://scripts/test/battle_request_cases.gd")
 
 const DEFAULT_SEED := 20261124
-## 硬上限（设计卡 §4）：本例期望 2 回合结束，超限即 FAIL"未在 N 回合内结束"
+## 硬上限；旧版 2 回合的精确结果仍由黄金比较报告。
 const MAX_TURNS := 10
 ## 等相位的帧数上限（--fixed-fps 60 下 900 帧 = 15 秒模拟时间，够跑完所有动画）
 const PHASE_WAIT_FRAMES := 900
@@ -55,6 +56,7 @@ var _player_turns: int = 0          ## 门禁自己数玩家回合（turn_manage
 var _ended_count: int = 0           ## battle_ended 信号次数（必须恰好 1）
 var _ended_victory: bool = false
 var _player_damage_taken: int = 0   ## 敌方实际打到玩家身上的伤害合计
+var _recycled: Array = []
 var _harness_aborted: bool = false  ## harness 自错（组装/数据驱动失败），对应退出码 20
 
 func _ready() -> void:
@@ -74,7 +76,12 @@ func _ready() -> void:
 	if _case == "error_probe":
 		await _run_error_probe()
 	else:
-		await _run_battle_baseline()
+		if _case != "battle_requests":
+			await _run_battle_baseline()
+		if _case in ["all", "battle_requests"]:
+			BattleRules.seed_rng(_seed)
+			BattleRequestCases.new().run(_assert)
+		await _assert_no_engine_errors()
 	_finish()
 
 # ============================================================================
@@ -128,12 +135,10 @@ func _run_battle_baseline() -> void:
 			_player_turns, row["player_hp"], row["player_energy"], row["goblin_hp"],
 			row["plays"], row["enemy_plays"]])
 	await _assert_battle_result()
-	await _assert_no_engine_errors()
 	_check_golden()
 
 ## 组装：等价 battle.gd::_initialize_battle（去掉导航/存档/切场景）
-## 真实 BattleScene.tscn 作 root —— 因为 battle_controller.setup_battle 内部
-## 硬编码 UIController.new(root)，真 UI 树是唯一不碰 WIP 文件的真实路径。
+## 保留真实 BattleScene 节点和动画接线；操作和无界面模式使用相同请求。
 func _assemble_battle() -> bool:
 	var packed := load(BATTLE_SCENE_PATH)
 	if packed == null:
@@ -161,6 +166,7 @@ func _assemble_battle() -> bool:
 	_bc = BattleController.new()
 	_bc.battle_ended.connect(_on_battle_ended)
 	_bc.player_manager.player_damaged.connect(_on_player_damaged)
+	_bc.card_system.card_played.connect(func(card, _target): _recycled.append(card))
 	_bc.setup_battle(_battle_scene, deck, [goblin_data])
 	# 与 battle.gd:100-101 对齐：真实路径要给 UI 注入屏幕震动器
 	_battle_scene.battle_controller = _bc
@@ -179,7 +185,6 @@ func _assemble_battle() -> bool:
 func _play_one_turn() -> Dictionary:
 	var hand_before: int = _bc.card_system.get_hand().size()
 	var draw_before: int = _bc.card_system.get_draw_pile_count()
-	var hp_before: int = int(_goblin.current_hp)
 	var player_hp_before: int = int(_bc.player_manager.current_hp)
 
 	if _player_turns == 1:
@@ -190,7 +195,8 @@ func _play_one_turn() -> Dictionary:
 		_assert.eq("首回合玩家血量", 50, player_hp_before)
 
 	# 1) 回合准备（投骰+揭示速度）→ 2) 敌人选牌 → 3) 玩家选牌
-	_bc.on_turn_prepare_clicked()
+	if not _assert.eq("回合准备", "ok", _bc.request_end_turn().code):
+		return {}
 	_note_phase()
 	var reached_select := await _wait_until(
 		func(): return _bc.state_machine.is_player_select() or not _bc.state_machine.is_battle_active(),
@@ -204,27 +210,36 @@ func _play_one_turn() -> Dictionary:
 		_assert.eq("首回合相位顺序", ["TURN_PREPARE", "ENEMY_SELECT", "PLAYER_SELECT"],
 			_phase_log.slice(0, 3))
 	var enemy_plays := _collect_pending_enemy_plays()
-	# 4) 组牌并确认（显式传数组绕开 ui_controller.get_loaded_plays 的 UI 依赖）
-	var plays: Array = _build_player_plays()
-	await _bc.confirm_player_plays(plays)
+	# 夹具只有斩击和一个敌人。装牌、指向、确认都和玩家相同。
+	var hand := _bc.card_system.get_hand()
+	for slot in mini(hand.size(), _bc.player_manager.slots):
+		if not _assert.eq("选择骰子 %d" % slot, "ok", _bc.request_select_dice(slot).code):
+			return {}
+		if not _assert.eq("装牌 %d" % slot, "ok", _bc.request_play_card(hand[slot]).code):
+			return {}
+		if not _assert.eq("选择目标 %d" % slot, "ok", _bc.request_select_target(0, 0).code):
+			return {}
+	var plays := _bc.turn_plan.planned_plays()
+	_assert.eq("装牌移出手牌", hand_before - plays.size(), _bc.card_system.get_hand().size())
+	_recycled.clear()
+	if not _assert.eq("确认出牌", "ok", _bc.request_end_turn().code):
+		return {}
+	var settled := await _wait_until(func():
+		return _bc.turn_plan.pending_plays.is_empty() and (
+			_bc.state_machine.is_turn_prepare() or not _bc.state_machine.is_battle_active()), PHASE_WAIT_FRAMES)
+	if not _assert.ok("本回合完成回收", settled, "结算完成", _state_name()):
+		return {}
+	_assert.eq("回收总次数", plays.size(), _recycled.size())
+	for play in plays:
+		_assert.eq("槽 %d 实例恰好回收一次" % play.slot_index, 1, _recycled.count(play.card))
+	_assert.eq("斩击未凭空增减", 6, _bc.card_system.get_hand().size() + _bc.card_system.get_draw_pile_count())
 
 	var player_hp: int = int(_bc.player_manager.current_hp)
 	var enemy_hp: int = int(_goblin.current_hp)
-	var damage_dealt: int = hp_before - enemy_hp
 	if _player_turns == 1:
-		# 设计卡 §9.3：2 张斩击（各 5 伤害）
 		_assert.eq("首回合出牌数", 2, plays.size())
-		# 2026-12-03 起手规则改为战斗开始各抽 5 + 每回合抽 1，敌人 AI 选牌随之变化，期望值同步更新
-		# 2026-12-03 拼点重写 §5.3：单张按自己速度排（防御牌不再强制抢先），两张斩击先于「攻守兼备」落地
-		_assert.eq("首回合对敌伤害", 10, damage_dealt)
-		# 2026-12-03 起手规则改为战斗开始各抽 5 + 每回合抽 1，敌人 AI 选牌随之变化，期望值同步更新
-		_assert.eq("首回合结束敌方血量", 2, enemy_hp)
 		_assert.eq("首回合玩家能量", 5, int(_bc.player_manager.energy))
-	else:
-		_assert.ok("回合%d 至少打出 1 张伤害牌" % _player_turns, plays.size() >= 1,
-			">=1", str(plays.size()))
-		_assert.ok("回合%d 对敌伤害为正" % _player_turns, damage_dealt > 0,
-			">0", str(damage_dealt))
+	# 互指与护甲可能抵消全部伤害。旧无目标路径的血量、回合数只在 _check_golden 原样比较。
 	return {
 		"turn": _player_turns,
 		"player_hp": player_hp,
@@ -243,9 +258,6 @@ func _assert_battle_result() -> void:
 	_assert.eq("battle_ended 信号次数", 1, _ended_count)
 	_assert.ok("battle_ended 为胜利", _ended_victory, "victory=true",
 		"victory=%s" % str(_ended_victory))
-	# 2026-12-03 起手规则改为战斗开始各抽 5 + 每回合抽 1，敌人 AI 选牌随之变化，期望值同步更新
-	# 2026-12-03 拼点重写 §5.3：防御单张不再强制抢先 → 首回合打满 10 伤害，2 回合结束
-	_assert.eq("总回合数", 2, _player_turns)
 	# 玩家 HP：≤ 上限，且等于"上限 - 敌方实际造成伤害"（不多扣也不少扣）
 	var player_hp: int = int(_bc.player_manager.current_hp)
 	var player_max_hp: int = int(_bc.player_manager.max_hp)
@@ -391,62 +403,11 @@ func _note_phase() -> void:
 	if _phase_log.is_empty() or str(_phase_log[_phase_log.size() - 1]) != current:
 		_phase_log.append(current)
 
-## 组牌：手牌中「能量够 + 有伤害效果」的牌，按手牌顺序取满槽位
-## 纯 API 驱动（设计卡 §4.3），不点 UI、不装载骰子
-func _build_player_plays() -> Array:
-	var plays: Array = []
-	var target = _first_alive_enemy()
-	if target == null:
-		return plays
-	var hand: Array = _bc.card_system.get_hand()
-	var energy: int = int(_bc.player_manager.energy)
-	var slots: int = int(_bc.player_manager.slots)
-	var slot_index := 0
-	for card in hand:
-		if slot_index >= slots:
-			break
-		if card == null:
-			continue
-		if int(card.cost) > energy:
-			continue
-		if _card_damage_value(card) <= 0:
-			continue
-		plays.append({
-			"card": card,
-			"target": target,
-			"slot_index": slot_index,
-			"target_dice": null,
-		})
-		energy -= int(card.cost)
-		slot_index += 1
-	return plays
-
-func _first_alive_enemy():
-	for enemy in _bc.enemy_system.get_all_enemies():
-		if not enemy.is_dead:
-			return enemy
-	return null
-
-## 取卡牌第一个 damage 效果的数值（用于筛"能造成伤害的牌"）
-func _card_damage_value(card) -> int:
-	if card == null:
-		return 0
-	for effect in card.effects:
-		if effect is Dictionary and str(effect.get("effect_type", "")) == "damage":
-			return int(effect.get("value", 0))
-	return 0
-
-## 敌人本回合准备出的牌（只读：ENEMY_SELECT 阶段写进 _pending_plays 的敌方项）
-## 读私有字段是为了在输出里给出"双方出牌顺序"（AC2/AC3 的 diff 对象），不写它。
 func _collect_pending_enemy_plays() -> PackedStringArray:
 	var names := PackedStringArray()
-	var pending = _bc.get("_pending_plays")
-	if pending is Array:
-		for play in pending:
-			if play is Dictionary and not bool(play.get("is_player", true)):
-				var card = play.get("card")
-				if card != null:
-					names.append(str(card.name))
+	for play in _bc.turn_plan.pending_plays:
+		if not play.is_player:
+			names.append(play.card.name)
 	return names
 
 func _join_card_names(plays: Array) -> String:

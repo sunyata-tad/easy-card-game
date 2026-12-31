@@ -7,6 +7,8 @@
 ## - signal 声明信号，.emit() 发射信号
 extends Node
 
+const DeckManager := preload("res://scripts/deck_manager.gd")
+
 ## 游戏场景枚举
 enum GameScene {
 	MAIN_MENU,         ## 主菜单
@@ -154,6 +156,10 @@ func go_to_map(map_id: String = "test_map", map_state: Dictionary = {}) -> void:
 
 ## 开始战斗（传入敌人列表；test_mode=true 时战斗场景显示测试辅助按钮）
 func start_battle(enemies: Array = [], test_mode: bool = false) -> void:
+	var check := DeckManager.validate_battle_deck(GameData.get_deck())
+	if not check.valid:
+		push_warning("无法出战：%s" % check.error)
+		return
 	var data = {"enemies": enemies, "test_mode": test_mode}
 	change_scene(GameScene.BATTLE, data)
 	battle_started.emit()

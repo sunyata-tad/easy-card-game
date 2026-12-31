@@ -3,6 +3,18 @@
 `doc/` 放**给人读、需要长期维护**的文档：会话台账、待解问题、术语、设计/规范摘要。
 **证据和过程产物不放这里**，放 `.dsh/work/<任务>/`（任务卡、批次、日志、截图、结果 JSON、备份清单）；`doc/` 只链接过去，不复制。
 
+## 按任务找入口（2026-12-31）
+
+| 我要做什么 | 先看什么 | 再核对什么 |
+|---|---|---|
+| 判断一条说法现在算不算数 | [方向与废弃台账](direction.md) §1–3 → [决策记录](../.dsh/shared/decisions.md) | [当前状态](../.dsh/shared/current-state.md) 与对应版本的代码；旧截图、旧门禁只证明当时 |
+| 改组牌、保存、战前出战 | [组牌规则](deck-config-spec.md) §2 → [稀有度](rarity.md) §6 | [引擎运行规范](architecture.md) §2，勿套用到战斗内生成牌 |
+| 改装牌、费用、速度、对拼或驱动 | [战斗规则](battle-rules.md) §1–5、§9 | [引擎运行规范](architecture.md) §3–4；箭头几何看 [arrow-subsystem.md](arrow-subsystem.md) |
+| 写效果、被动，查伤害、胜负与存档 | [引擎运行规范](architecture.md) §5–7 → [时点](battle-rules.md) §6、[被动](passives.md) §8 | [框架缺口](framework-gaps.md)、[数据校验](data-validation.md)；奖励数值不是定稿 |
+| 复现或交接 | [引擎运行规范](architecture.md) §8 → [随机种子](seed-mechanics.md)、[验证边界](../.dsh/shared/verification.md) | [会话台账](session-log.md)、[待解问题](open-questions.md) |
+
+玩法看专项规则，运行顺序与写入者看引擎规范；两者不一致要标差异并同步修订。`drafts.md`、`plans.md` 是想法，不覆盖规格；根目录历史正文按 [direction.md](direction.md) 保留。
+
 ## 索引
 
 | 文档 | 内容 | 什么时候看 |
@@ -15,6 +27,7 @@
 | [drafts.md](drafts.md) | **草稿箱**：还没定稿的想法，不构成规格 | 想找以前记下的点子时 |
 | [plans.md](plans.md) | **计划记录（未开任务）**：2026-12-29 记下的 UI 特效、探索日志区域改造、玩家文本防开发语境泄露；只是计划，不构成规格 | 想找已记下但还没开任务的计划时 |
 | [battle-rules.md](battle-rules.md) | **战斗规则口径表**：v0.4 设计口径（属性注入、区间速度、拼点重写、时点框架与 timing 字段、能量队列） | 改战斗规则 / 判断某张卡怎么算时 |
+| [architecture.md](architecture.md) | **引擎运行规范**：两条端到端调用链、状态写入者、拒绝与恢复、预演边界及扩展约束 | 查代码入口、改底层或接模拟时 |
 | [rarity.md](rarity.md) | **稀有度规范**：五档定义、评级流程、数值预算、现有卡评级建议、改档时要动哪些文件 | 加新卡定稀有度时 |
 | [items-and-progression.md](items-and-progression.md) | **物品与成长（暂定）**：物品 JSON 字段、背包（20 格 / 纯文本）、升级奖励表、掉落表；数据层已落地，整套还没定，做前先讨论（见 §6 待讨论） | 做物品 / 背包 / 升级 / 掉落前，先看 §6 并和主人讨论 |
 | [glossary.md](glossary.md) | **术语表**：容易误解或与判定相关的词，每词一行，唯一出处 | 读文档 / 写结论前对齐用词 |
@@ -67,5 +80,5 @@
 
 - **根目录旧文档暂未搬迁**（[README.md](../README.md)、[GAME_DESIGN.md](../GAME_DESIGN.md)、[PROJECT_STATE.md](../PROJECT_STATE.md)、[开发计划.md](../开发计划.md)）：它们有引用（`card-pm` skill 引 `开发计划.md`，`.dsh/shared/project.md` 引另外三份），**搬迁需同步改 skill 里的路径**，单独任务处理。当前以 `.dsh/shared/current-state.md` 为准。
 - `doc/` **已纳入 git**（2026-12-01，`.gitignore` 根白名单加 `!doc/`）：新增/修改文档走 `git add doc`；`baseline/` 快照一起入库。
-- `tools/` 仍被白名单忽略（**刻意不进 git**）；规范自检已移到 [scripts/check/check_norms.ps1](../scripts/check/check_norms.ps1)（进 git，但依赖本机 `AGENTS.md` / `.dsh/`，干净克隆里跑不了，属 dev 备份）。
+- 2026-12-31 起 `tools/`、`AGENTS.md`、`.dsh/shared/` 与技能等随仓库收录（[D-014](../.dsh/shared/decisions.md)）；[规范自检](../scripts/check/check_norms.ps1) 不需要启动 Godot。
 - 证据入口在 `.dsh/work/`；每个任务一行见 [session-log.md](session-log.md) 台账。

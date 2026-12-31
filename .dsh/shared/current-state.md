@@ -1,24 +1,24 @@
 # 当前状态（Current State）
 
-> 最后验证：2026-12-06
-> 工作区：`main` 分支；HEAD 以 `git log` 为准（入库前 `afb25dff`）；`git status --porcelain` ≈14883 行（用户 WIP：`assets/` 批量删除 + 素材合并未提交，2026-12-06 核对）
+> 最后更新：2026-12-31（源码与离线模拟，未启动 Godot）。本轮看 §2.13；§2.1–2.12 为原环境的历史记录，包括当时的路径、行号、WIP、门禁和截图，不代表这次检出。
+> 本轮工作区：独立分支 `jieding-card-engine-spec-and-core-refactor`，`HEAD` 与 `origin/main` 同为 `9e0261bfad8f4bece5eb6e506c206bbd128d51fd`，开工 `git status --porcelain` 为空；本轮改动未提交。
 > 注意：2026-12-31 起开发资料（`.dsh/skills`、`.dsh/shared`、`AGENTS.md`、`test_scene/`、`tools/` 等）已纳入版本库，改动会出现在 git status；`.dsh/work/` 任务产物仍默认忽略
 > 规则：**先核对，再相信。** 本文件的每条"事实"都应能追溯到代码/命令；不确定的放"待验证"。
 
 ## 1. 一句话
 
-Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `afb25dff`（harness 语义动作层），文档入库提交见 `git log`；战斗代码已经走向"能量 + 骰子槽 + 速度 + 同时出牌 + 对拼"，但 `battle_rules.gd` 仍保留旧模型默认值；文档大多停在 2026-08，测试 harness 不完整。
+Godot 4.7 卡牌游戏。先按 [任务导航](../../doc/README.md) 找玩法依据；[引擎运行规范](../../doc/architecture.md) 追踪规划、结算、奖励和存档的写入者与失败边界。
 
 **2026-12-04 ~ 12-06 又有大改**（细节见 §2.8）：遗物系统改成「角色被动」（被动 = 常驻 buff）、结算显示改成钩子调用面板 + 对拼三段演出、伤害来源改成三态、稀有度定五档、素材合并进 `assets/`。
 
-## 2. 已验证事实
+## 2. 按版本记录的事实
 
 ### 2.1 环境
 - Godot 4.7.1 console：`D:\游戏开发\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64_console.exe`（存在）。
 - **headless 可启动（2026-11-24 实测）**：`--headless --quit-after 120 --path .` → exit 0。早前在受限沙箱里出现的 `signal 11` 是"写不了 `user://`"导致，**不是项目问题**；判断"能否跑"必须看有写权限的环境。
 - 本机只有 Windows PowerShell 5.1，`pwsh` 不在 PATH；脚本用 `powershell -NoProfile -ExecutionPolicy Bypass -File ...` 调用。
 - gdmcp：`.gdmcp/bin/gdmcp.exe`（存在，项目本地，不在 PATH）。
-- **gdmcp 已验证（2026-12-01，headless 只读）**：`--headless --editor --path . -- --mcp-server` 起服务后，`doctor` 返回 `editor_connected:true`（Godot 4.7.1-stable / 插件 1.0.8），`scripts read` / `project info` / `scenes list` 均 `ok:true`。先前 `SERVICE_UNREACHABLE` 的原因是 `mcp_settings.cfg` 的 `auto_start=false` 且没传 `--mcp-server`。详见 [doc/godot-mcp.md](doc/godot-mcp.md)；安全约束见其 §6（保持 `auto_start=false`、开 `auth_enabled` + 强 token、别把 9080 暴露到 LAN）。
+- **gdmcp 已验证（2026-12-01，headless 只读）**：`--headless --editor --path . -- --mcp-server` 起服务后，`doctor` 返回 `editor_connected:true`（Godot 4.7.1-stable / 插件 1.0.8），`scripts read` / `project info` / `scenes list` 均 `ok:true`。先前 `SERVICE_UNREACHABLE` 的原因是 `mcp_settings.cfg` 的 `auto_start=false` 且没传 `--mcp-server`。详见 [doc/godot-mcp.md](../../doc/godot-mcp.md)；安全约束见其 §6（保持 `auto_start=false`、开 `auth_enabled` + 强 token、别把 9080 暴露到 LAN）。
 - godot_mcp 插件在 `project.godot` 中启用（`res://addons/godot_mcp/plugin.cfg`）。
 - Autoload：`GameManager`、`GameData`、`SaveManager`、`CardPoolManager`、`UIStyle`、`TransitionManager`、`SettingsManager`、`MCPRuntimeProbe`。
 
@@ -87,7 +87,7 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
 - **参数在 `assets/`，进 git（这是素材的源码）**：`assets/sfx/presets/*.json`（5 个音效）、`assets/fx/presets/*.json`（3 个动效）、`assets/svg/example/*.svg`、`assets/pixel/ui_kit/*.json`、`assets/cards/presets/*.json`、`assets/bg/presets/*.json`。
 - **成品也在 `assets/`，进 git**：`assets/sfx/reel.wav`、`assets/ui/pixel_kit/*.png`、`assets/cards/*.png`、`assets/bg/*_px.png`；帧序列产物（`assets/fx/<name>/frame_NN.png` + `<name>_sheet.png`）目前已删，要用再 `tools/fx/gen_fx.py` 重跑。
 - 2026-12-01 核对：工作区已删除 `assets/audio/sfx/`、`assets/fx/`（未提交）；重生成见上面命令，参数与生成器未动。
-- 2026-12-06：原 `art_assets/` 里的参数与成品已并入 `assets/`，原目录只剩脚本 + `.cache/`（分类见 [doc/assets-layout.md](doc/assets-layout.md)）。
+- 2026-12-06：原 `art_assets/` 里的参数与成品已并入 `assets/`，原目录只剩脚本 + `.cache/`（分类见 [doc/assets-layout.md](../../doc/assets-layout.md)）。
 - 命令（cwd 在项目根）：
   - `python tools/sfx/gen_sfx.py` → 15 个 wav，全部 -1.0 dBFS
   - `python tools/fx/gen_fx.py --preview 4` → 3 组帧序列
@@ -98,11 +98,11 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
 - **未接入**：目前没有任何场景或节点消费这些 wav / 贴图。
 - skill：`.dsh/skills/sfx-generation/SKILL.md`、`.dsh/skills/art-asset-generation/SKILL.md`。
 
-### 2.8 2026-12-04 ~ 12-06 的大改（这一轮之后以本节为准）
+### 2.8 2026-12-04 ~ 12-06 的大改（当时版本）
 
 **① 被动系统：遗物 → 角色被动**
 
-- 口径：**被动 = 常驻 buff**（无层数、不到期、回合结束不衰减），一个被动可以挂多个 hook。规范在 [doc/passives.md](doc/passives.md) §8。
+- 口径：**被动 = 常驻 buff**（无层数、不到期、回合结束不衰减），一个被动可以挂多个 hook。规范在 [doc/passives.md](../../doc/passives.md) §8。
 - 数据：`data/passives/*.json`（现有 2 个：`guard_plus.json`、`terminal_cycle.json`）；加载器 `scripts/systems/passive_database.gd` 把它强制构造成常驻 `BuffData`（层数/期限由数据库覆盖，数据写错不生效）。
 - 效果注册表：`scripts/effects/buff_effects.gd`（`BuffEffects.register()` 注册一个 builder；数据侧写 `hooks: [{hook, effect, priority, params}]`）。注册点 `scripts/effects/buff_manager.gd:72`；`scripts/systems/data_validator.gd:225` 会校验 effect 名有没有注册。
 - 挂到玩家：`BattleController._load_player_passives()`（`scripts/battle/battle_controller.gd:152`，遍历 `GameData.player_passives`）；增删查在 `scripts/game_data.gd:132` 起；存档 `scripts/save_manager.gd:107/207`（旧存档没有 `player_passives` 键时按"默认无被动"兜底）。
@@ -113,10 +113,10 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
 - 面板：`scripts/ui/hook_log_panel.gd`。每行「图标占位 + `来源名称：生效效果`」，按**触发顺序**从上到下；**每侧最多 10 行**（`MAX_ROWS`），**第 8 行起渐隐 0.8 / 0.6 / 0.4**；**左右两块**按"这条效果属于谁"分侧，分侧不动触发顺序（`hook_log_panel.gd:248`）。
 - **先算后播（2026-12-06 改）**：面板条目由 `scripts/effects/settle_preview.gd` 在动效**之前**预演好（只走 `EffectResolver.compute_attack_damage()` / `base_value_for()` / `DamageIntake` 这类纯计算，不扣血不加 buff），创建面板时整份 `set_entries()`，**第一帧就是完整内容、没有任何占位行**。**面板只记修正**：力量/虚弱/易伤/减伤这类改变结果的钩子才上屏，**卡牌自身效果不显示**（没有"斩击：造成 5 点伤害"这种行）；**一条修正都没有就不建面板**（普通攻击什么都不显示）。真实施加仍在动画之后（血条不会提前掉）。`HookCallLog` 现在只作调试/日志用，面板不读它。
 - 对拼三段：`scripts/ui/clash_show.gd`（段1 拼点 → 段2 判定 → 段3 伤害落地），入口 `ui_controller.begin_clash_resolve_animation()`（`scripts/battle/ui_controller.gd:2059`，多一个 `clash_entries` 参数），由 `battle_controller._resolve_clash_pair()` 按段驱动。**段3 也有面板**：受击侧修正（易伤/减伤/残像/薄葬），内容由 `settle_preview.preview_landing()` 预演。
-- 规格在 [doc/battle-rules.md](doc/battle-rules.md) §5.2「结算面板 · 最终效果规格」（验收标准）：只收录起了作用的效果、攻击方与受击方都收录、按归属分左右、不收录卡牌基础效果与纯结算步骤、无条目不显示。
+- 规格在 [doc/battle-rules.md](../../doc/battle-rules.md) §5.2「结算面板 · 最终效果规格」（验收标准）：只收录起了作用的效果、攻击方与受击方都收录、按归属分左右、不收录卡牌基础效果与纯结算步骤、无条目不显示。
 - 受击侧口径抽在 `scripts/effects/damage_intake.gd`（钩子修正 + 护甲拆分）：`PlayerManager.take_damage` / `EnemyUnit.take_damage` 与预演共用同一份，别各写一遍。预演期间 `settle_preview.is_active()` 为真，改状态的钩子（终末轮回的"伤害转移"）自己跳过。
 - 卡牌尺寸（2026-12-06）：结算缩放口径在 `HandLayoutPresets.RESOLVE_SINGLE_SCALE = 1.0`（单张居中，原 0.5）/ `RESOLVE_CLASH_SCALE = 1.5`（对拼并排，原 1.0）；骰子槽悬浮预览 `ui_controller.DICE_PREVIEW_SCALE = 1.0`（原 0.5）。手牌 `CARD_SCALE` 仍是 1.0。
-- 时长口径（[doc/battle-rules.md](doc/battle-rules.md)、[doc/ui-design-concerns.md](doc/ui-design-concerns.md) C-24/C-25 记的）：对拼 **≈1.11s**（0.22 + 0.62 + 0.27）；单张 **≈1.40s**（卡动画 ≈1.25 + 0.15 淡出）。伤害阶段不再停留，面板与卡同生同灭。headless 整段跳过；`--harness` 有窗口时用 0.5 倍时长。
+- 时长口径（[doc/battle-rules.md](../../doc/battle-rules.md)、[doc/ui-design-concerns.md](../../doc/ui-design-concerns.md) C-24/C-25 记的）：对拼 **≈1.11s**（0.22 + 0.62 + 0.27）；单张 **≈1.40s**（卡动画 ≈1.25 + 0.15 淡出）。伤害阶段不再停留，面板与卡同生同灭。headless 整段跳过；`--harness` 有窗口时用 0.5 倍时长。
 
 **③ 伤害来源三态**
 
@@ -125,20 +125,20 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
 
 **④ 稀有度五档**
 
-- 五档 `basic / common / rare / epic / unique`：颜色 / 中文名 / 排序权重在 `scripts/ui_style.gd:15-39`，字段在 `scripts/card_data.gd:11`；规则见 [doc/rarity.md](doc/rarity.md)。
+- 五档 `basic / common / rare / epic / unique`：颜色 / 中文名 / 排序权重在 `scripts/ui_style.gd:15-39`，字段在 `scripts/card_data.gd:11`；规则见 [doc/rarity.md](../../doc/rarity.md)。
 - 卡框已按新五档重生成：`assets/cards/frame_{basic,common,rare,epic,unique}.png`；旧档 `frame_uncommon` 已删。
 - ✅ **已修（2026-12-06）**：`UIStyle.rarity_frame_path()`（`scripts/ui_style.gd:72-78`）删掉了 `unique → frame_epic.png` 特判和那句旧注释，五档一律走 `frame_<rarity>.png`、未知档回退 `basic`。验证：门禁 `pass=21 fail=0 result=PASS` + 临时探针（五档 `loader=true file=true`，探针已删）。
 
 **⑤ 素材合并进 `assets/`**
 
 - 原 `art_assets/` 的内容（卡图 / 背景 / draft / svg / presets…）全部并入 `assets/`，`assets/` 是唯一素材目录（530 文件 / ≈27.31 MB）；原目录只剩 12 个 AI 生成脚本 + `.cache/` + `__pycache__/`（21 文件 / ≈68 KB），不再放图片。
-- 文档里的路径已全量改成 `assets/`（只有 `.cache` 这类构建缓存保留原路径）。分类与"哪些已被清空"见 [doc/assets-layout.md](doc/assets-layout.md)。
+- 文档里的路径已全量改成 `assets/`（只有 `.cache` 这类构建缓存保留原路径）。分类与"哪些已被清空"见 [doc/assets-layout.md](../../doc/assets-layout.md)。
 
 ### 2.9 UX-20261206：卡组配置 / 战斗准备 / 地图 / 箭头（2026-12-06 当日完成并实测）
 
 > 需求与设计：`.dsh/work/T-20261206-ux-polish/{task,design}.md`；截图证据：同目录 `evidence/shots/`。
-> 规范：[doc/deck-config-spec.md](doc/deck-config-spec.md)（新建）、[doc/map-ui-spec.md](doc/map-ui-spec.md) §A（新增）、
-> [doc/ui-design-concerns.md](doc/ui-design-concerns.md) C-21/C-22 修订 + C-26（新增）。
+> 规范：[doc/deck-config-spec.md](../../doc/deck-config-spec.md)（新建）、[doc/map-ui-spec.md](../../doc/map-ui-spec.md) §A（新增）、
+> [doc/ui-design-concerns.md](../../doc/ui-design-concerns.md) C-21/C-22 修订 + C-26（新增）。
 
 - **卡组配置**：重排为「顶栏动作 + 左 3×3 + 右卡库 4 列」；状态机 = 新建 / 保存 / 删除 / 切换，
   保存不再要求重新输名字（打开即载入最近卡组）；保存**必须正好 9 张**（主人拍板）；删除二次确认；
@@ -168,8 +168,8 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
 ### 2.10 对拼参与模型 / 不占骰位卡 / 手牌视觉居中 / 胜利结算窗（2026-12-06 第二轮）
 
 > 需求与设计：`.dsh/work/T-20261206-defclash/{task,design}.md`；证据：同目录 `shots/`（截图）与 `%TEMP%\card-harness-9876-*.log`。
-> 规范：[doc/battle-rules.md](doc/battle-rules.md) §5.1（配对）/ §5.2 / §5.4（效果顺序，只记文档）/ §9（NoClash / NoDice）、
-> [doc/card-face-spec.md](doc/card-face-spec.md) §3（手牌视觉居中）、[doc/ui-design-concerns.md](doc/ui-design-concerns.md) C-27（胜利窗）。
+> 规范：[doc/battle-rules.md](../../doc/battle-rules.md) §5.1（配对）/ §5.2 / §5.4（效果顺序，只记文档）/ §9（NoClash / NoDice）、
+> [doc/card-face-spec.md](../../doc/card-face-spec.md) §3（手牌视觉居中）、[doc/ui-design-concerns.md](../../doc/ui-design-concerns.md) C-27（胜利窗）。
 
 - **生效类型数据声明（2026-12-06 晚）**：19 张卡加 `effect_kind` = `attack` / `defense` / `support`（引擎用，**卡面不显示**）；
   `CardData.effect_kind` / `is_defense_card()`。纯防御卡判定只读这个声明，不再看 `target_type`/效果列表。
@@ -215,7 +215,7 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
   `TEXT_SECONDARY #C4BEB4`（标签）/ `TEXT_HINT #A89F92`（弱化）/ `TEXT_BUTTON #E9C97E`（可点击按钮）/ `TEXT_DANGER #F07A6E` / `TEXT_SUCCESS #9AD48F` / `TEXT_INFO #8FC7E8`。
   第一轮只扫了脚本字色，漏了**全局主题** `ui/theme.tres`（`Label = #C8A55A` 12px 金棕，地图描述/日志发闷的根因）；第二轮把主题默认值也改成
   `Label=body / Button=金黄（hover #FFF3DC）/ 禁用 #8A7A5A / LineEdit 占位 #8F8371`，并定死层级：标题近白 > 按钮金黄 > 正文暖灰 > 标签 > 弱化。
-  规范 [ui_kit_spec.md](doc/ui_kit_spec.md) §12；截图 `110_map_text2.png`、`111_popup_text2.png`、`112_menu_text2.png`、`113_deckconfig_text2.png`。
+  规范 [ui_kit_spec.md](../../doc/ui_kit_spec.md) §12；截图 `110_map_text2.png`、`111_popup_text2.png`、`112_menu_text2.png`、`113_deckconfig_text2.png`。
 - 门禁 `pass=21 fail=0`、`check_norms pass=23 fail=0`（2026-12-06 23:24）。
 
 ### 2.12 2026-12-06 会话收尾
@@ -225,7 +225,7 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
 - 对拼模型：数据层 `effect_kind`（attack/defense/support，卡面不显示）、默认全卡参与 + `NoClash`、**防御对=两次单张**（先防御卡、后单方面攻击）、掩护、条件伤害先判条件（不满足=不攻击）、`first_damage_base` 覆盖全部伤害类型。
 - 不占骰位 `NoDice`（寒芒出鞘）：直接打出、扣能量、立即结算、洗回；旧存档 tags 取并集。
 - 地图：真实地点名（删「塔门」）、交互按钮无空图标框、点击单位改居中弹窗（不覆盖地点介绍）。
-- 文字色：`PixelStyle` 文字层级 + **全局主题** `ui/theme.tres` 默认值（Label=正文暖灰、Button=金黄），规则 [ui_kit_spec.md](doc/ui_kit_spec.md) §12 / [ui-theme.md](doc/ui-theme.md)。
+- 文字色：`PixelStyle` 文字层级 + **全局主题** `ui/theme.tres` 默认值（Label=正文暖灰、Button=金黄），规则 [ui_kit_spec.md](../../doc/ui_kit_spec.md) §12 / [ui-theme.md](../../doc/ui-theme.md)。
 - 胜利结算窗：居中 + 半透明，**真实胜利流程验证**（harness 调试动作 `debug:kill_enemies`，`95_real_victory.png`）。
 
 **验证**：门禁 `pass=21 fail=0`、`check_norms pass=23 fail=0`；用户存档已恢复（`savegame.json` mtime 21:30:01，371 文件 SHA 一致）。
@@ -246,22 +246,28 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
   mock 已全部删除（`MockData`/`MockFriend`/`MOCK_*`/`_mock_*` 等）。
   harness 调试：`debug:boost_speeds`（玩家骰速度 = 敌方最高 +1，并刷新数字）。
   **2026-12-16 备份丢失**：`%TEMP%\card-userdata-backup-20261206b` 已被系统清空（0 文件），
-  当前存档是 12-16 的测试档；12-06 21:30 的原档无法从该备份恢复。
+  当时存档是 12-16 的测试档；12-06 21:30 的原档无法从该备份恢复。
 
+### 2.13 2026-12-31 · T-20261231-engine（基于 `9e0261bf`，工作树改动）
 
-
-
+- 规则依据：[D-015 至 D-020](decisions.md)、[组牌 §2](../../doc/deck-config-spec.md)、[战斗 §2.1、§4、§5、§9](../../doc/battle-rules.md)。12 月初旧版的掷速说明、紫卡限一、箭头按最后点击覆盖和无目标门禁不再是依据。
+- `DeckManager.validate_deck` 收敛编辑、保存、出战；`TurnPlan.commit` 接管持牌、目标与整批扣费，`PlayOrder.build` 给预览与实际结算共用。`CardSystem` 区分离手、撤销、回收；`CardSelection` 允许无控件的模拟回应。法师只换两张，AI 禁用免骰。
+- `EffectResolver.register_attack_handler` 提供攻击描述，`AttackEffects.split_clash` 分离攻击与独立后续，`HookChain` 预演默认不运行未声明安全的回调。击杀看 `EnemyUnit.take_damage` 回执，`on_kill_enemy` 在发布终局前处理。真实入口与未迁移部分见 [运行规范 §4–8](../../doc/architecture.md)。
+- 离线核对：`git diff --check` 无差异格式问题；`scripts/check/check_norms.ps1` 报 23 通过、0 失败、1 条旧素材路径警告。18 张非模板卡的效果均有注册；8 份敌人定义的显式卡组无缺失引用或免骰牌。旧 UI 装牌字段、手拼确认、两套拼点伤害表已无 GDScript 定义或引用。
+- 会话证据 `files/engine-check.cjs`（非项目依赖）：Node 读取并转换选定函数体，集合、信号、引擎对象等用替身。原 21 组模拟含中途扣费失败回滚、新注册键和变参、双方意图、嵌套补刀与最后一敌；模板与时点复核增补 4 组（单张/拼点各测延迟命中、显式暂停恢复），共 25 组符合断言。**不是 Godot 实测**，不证明 GDScript 可编译、协程、UI 或随机序列。项目回归用例见 `scripts/test/battle_request_cases.gd` 和 `action_consistency.gd`。
+- 黄金差异反例：假定旧首轮仍是「攻守兼备」对两张「斩击」，按真实目标，第一张互指只落 5 点差值，另一张被护甲挡住。离线枚举 18 种降序玩家槽速与敌速组合，都是玩家 45 / 哥布林 12；旧记录为 40 / 2。没有重放种子，没有改黄金文件或比较函数。
 
 ## 3. 待验证（不要当事实用）
 
+- 本轮的 GDScript 编译、窗口交互与动画、逆流两步选择、真实钩子嵌套、日志检测器及门禁均待实机验证。旧黄金没有变更，真实选目标后应单独核对差异；不能据此改写预期。
 - 主菜单 → 地图 → 战斗 → 结算**已用 driver 人工跑通一次（2026-11-25），但没进门禁**；换 seed/新地图仍要人跑。
 - `DEFEAT` / 多敌人 / 牌组耗尽 的完整流程未用驱动验证。
 - 结算页 `退出` 按钮实测停在原页（疑似无效），未单独排查。
-- `gdmcp` 的写操作（`scenes open/save`、`nodes set`、`project settings` 写）与 GUI / runtime 截图未验证；已验的读操作见 [doc/godot-mcp.md](doc/godot-mcp.md)。
+- `gdmcp` 的写操作（`scenes open/save`、`nodes set`、`project settings` 写）与 GUI / runtime 截图未验证；已验的读操作见 [doc/godot-mcp.md](../../doc/godot-mcp.md)。
 - 旧文档里的 BUG-3/4/5（地图总览拖动/缩放/自动缩放）现在是否仍存在。
-- 目前只验证了"6×斩击 vs 哥布林"这一条战斗基线；其它敌人/卡牌组合未进黄金基线。
+- 旧黄金只记录「6×斩击 vs 哥布林」；其它敌人/卡牌组合没有黄金快照。
 - 这两个新 skill（`sfx-generation` / `art-asset-generation`）是否真的会被 DSH 扫描到并命中，**未在项目会话里试过**；只验证了文件存在且与源一致。
-- `tools/` 不在 git 里，换机器或工具丢失后，仓库本身无法重建 `assets/` 下的音效与动效（参数还在，生成器没了）。
+- `tools/` 已按 D-014 入库，未在本工作区重建素材。
 - 工作流升级（Copilot 式：任务单 + 每任务 worktree + diff 审阅）**待实施**，等 DSH 0.2.3 后；见 `decisions.md` D-013。当前仍走 QQ 轮次 + 项目会话。
 - 结算时长（对拼 ≈1.11s / 单张 ≈1.40s）是文档口径，2026-12-05 记的；**2026-12-06 这一轮没重新实测**，改演出或改数值后要重测。
 - `unique` 稀有度：五档映射 2026-12-06 已修（见 §2.8 ④），但 `data/cards/` 里仍然**没有** `unique` 卡 → 只验了 `rarity_frame_path()` 的返回值，**真实出牌/牌组界面上显示 unique 框**这条路径还没被跑到。
@@ -273,9 +279,11 @@ Godot 4.7 卡牌 roguelike。入库前最近一次功能提交是 2026-11-27 `af
 |---|---|
 | 项目配置 | `project.godot` |
 | 战斗总控 | `scripts/battle/battle_controller.gd` |
-| 战斗规则 | `scripts/systems/battle_rules.gd`（旧默认值，待核对） |
+| 组牌与战前 | `scripts/deck_manager.gd`、`scripts/pre_battle_card_select.gd` |
+| 战斗参数与速度 | `scripts/systems/battle_rules.gd`、`scripts/battle/turn_plan.gd` |
+| 规划、配对与等待 | `scripts/battle/turn_plan.gd`、`play_order.gd`、`card_selection.gd` |
 | 状态机 | `scripts/battle/state_machine.gd` |
-| 效果解析 | `scripts/battle/effect_resolver.gd` |
+| 效果解析与攻击描述 | `scripts/battle/effect_resolver.gd`、`scripts/battle/attack_effects.gd` |
 | 钩子注册 | `scripts/effects/hook_registry.gd` |
 | 钩子链 | `scripts/effects/hook_chain.gd` |
 | Buff | `scripts/effects/buff_manager.gd` |

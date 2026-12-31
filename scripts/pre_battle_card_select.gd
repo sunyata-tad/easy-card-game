@@ -8,10 +8,9 @@
 ##   → 9 张一页显示完，不需要滚轮；卡组区只查看，编辑走「编辑卡组」。
 extends Control
 
-var _card_db: CardDatabase = GameData.card_database
+const DeckManager := preload("res://scripts/deck_manager.gd")
 var _pending_enemies: Array = []     ## 待战斗的敌人列表
 var _test_mode: bool = false
-var _deck_cards: Array = []          ## 当前卡组卡牌
 
 ## UI节点
 var _enemy_list: VBoxContainer
@@ -29,7 +28,7 @@ const RIGHT_RECT := Rect2(432, 56, 700, 586)
 const DECK_COLUMNS := 3
 const DECK_V_SEP := 6
 const DECK_H_SEP := 6
-const E_DECK_SIZE := 9
+const E_DECK_SIZE := DeckManager.DECK_SIZE
 
 func _ready() -> void:
 	PixelScreenKit.apply_pixel_bg(self, "res://assets/draft/reward_bg_px.png")
@@ -125,7 +124,7 @@ func _build_ui() -> void:
 	head_row.add_child(deck_title)
 
 	_deck_count_label = Label.new()
-	_deck_count_label.text = "0/9"
+	_deck_count_label.text = "0/%d" % E_DECK_SIZE
 	_deck_count_label.add_theme_font_size_override("font_size", 14)
 	_deck_count_label.add_theme_color_override("font_color", PixelStyle.GOLD_L)
 	_deck_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -258,22 +257,23 @@ func _refresh_my_deck() -> void:
 	for child in _deck_grid.get_children():
 		_deck_grid.remove_child(child)
 		child.queue_free()
-	_deck_cards = GameData.get_deck()
-	var total := _deck_cards.size()
+	var deck := GameData.get_deck()
+	var check := DeckManager.validate_battle_deck(deck)
+	var total := deck.size()
 	for i in E_DECK_SIZE:
-		if i < total:
-			_deck_grid.add_child(_create_deck_card_preview(_deck_cards[i]))
+		if i < total and deck[i] is CardData:
+			_deck_grid.add_child(_create_deck_card_preview(deck[i]))
 		else:
 			_deck_grid.add_child(_create_empty_slot())
 	if _deck_count_label:
 		_deck_count_label.text = "%d/%d" % [total, E_DECK_SIZE]
 		_deck_count_label.add_theme_color_override("font_color",
-			Color(1.0, 0.85, 0.4) if total == E_DECK_SIZE else Color(1.0, 0.45, 0.4))
+			Color(1.0, 0.85, 0.4) if check.valid else Color(1.0, 0.45, 0.4))
 	if _deck_hint_label:
-		_deck_hint_label.text = "" if total == E_DECK_SIZE else "卡组需 %d 张" % E_DECK_SIZE
+		_deck_hint_label.text = check.error
 	if _confirm_btn:
-		_confirm_btn.disabled = total != E_DECK_SIZE
-		_confirm_btn.tooltip_text = "" if total == E_DECK_SIZE else "卡组需正好 %d 张才能出战" % E_DECK_SIZE
+		_confirm_btn.disabled = not check.valid
+		_confirm_btn.tooltip_text = check.error
 
 ## 空槽：和卡同尺寸（130×170），九宫格形状不变
 func _create_empty_slot() -> Control:
@@ -338,8 +338,10 @@ func _on_confirm() -> void:
 func request_battle_deploy() -> Dictionary:
 	if _confirm_btn == null or not is_instance_valid(_confirm_btn):
 		return {"ok": false, "code": "wrong_state"}
-	if _confirm_btn.disabled:
-		return {"ok": false, "code": "disabled"}
+	var check := DeckManager.validate_battle_deck(GameData.get_deck())
+	if not check.valid:
+		_refresh_my_deck()
+		return {"ok": false, "code": "disabled", "error": check.error}
 	TransitionManager.transition(GameManager.start_battle.bind(_pending_enemies, _test_mode), _confirm_btn)
 	return {"ok": true, "code": "ok"}
 

@@ -21,12 +21,13 @@
 ##   3. 在效果实现处 register 回调（生效时机由 priority 决定，数值越小越先执行）
 ##   4. 在流程控制处 trigger 触发（值由前一个回调的返回值传入下一个）
 ##
-## 完整调用规范文档：项目根目录 EFFECT_HOOKS.md
+## 运行顺序与扩展边界：doc/architecture.md §5–7
 ## ============================================================================
 class_name HookRegistry
 
 ## 时点总线（headless 下 class_name 类缓存可能没刷新，按项目惯例用 preload 引用，见 gate_battle.gd 头注释）
 const TimingBusScript := preload("res://scripts/effects/timing_bus.gd")
+const SettlePreviewScript := preload("res://scripts/effects/settle_preview.gd")
 
 ## ==================== 攻击链钩子（攻击发起方流程） ====================
 ## 攻击开始时触发。value=0；回调可写 ctx 标记以改变本次攻击行为
@@ -125,7 +126,7 @@ const TIMING_ROUND_END_PRE: String = "round.end.pre"
 const TIMING_ROUND_END_MAIN: String = "round.end.main"
 const TIMING_ROUND_END_POST: String = "round.end.post"
 
-## 行动：行动开始（前 = 点"开始"之后、扣能量之前；时 = 扣能量、掷速度、锁定出牌；后 = 进入结算排序）
+## 行动：行动开始（前 = 确认初检通过、扣能量之前；时 = 扣费、锁定出牌；后 = 进入结算排序，沿用准备时速度）
 const TIMING_ACT_START_PRE: String = "act.start.pre"
 const TIMING_ACT_START_MAIN: String = "act.start.main"
 const TIMING_ACT_START_POST: String = "act.start.post"
@@ -211,8 +212,9 @@ static func trigger_timing(hook_chain, timing: String, value: Variant = 0, ctx: 
 	var result: Variant = value
 	if hook_chain != null:
 		result = hook_chain.trigger(timing, value, ctx)
-	# 时点广播：effect 声明了 timing 的一次性回调在这里被执行（§6.6）
-	TimingBusScript.emit(timing, ctx)
+	# 面板也走攻击数值链，但不能提前消费真实结算的一次性效果。
+	if not SettlePreviewScript.is_active():
+		TimingBusScript.emit(timing, ctx)
 	return result
 
 ## ==================== 钩子文档列表（名字 + 注释） ====================
@@ -257,9 +259,9 @@ static var _HOOK_DOCS: Array = [
 	{"name": HOOK_ON_BEFORE_DEATH, "stage": "受击链", "value": "致死伤害",
 	 "desc": "死亡前判定，写 ctx.can_die=false 可阻止死亡",
 	 "ctx": "can_die"},
-	{"name": HOOK_ON_KILL_ENEMY, "stage": "受击链", "value": "致死伤害",
+	{"name": HOOK_ON_KILL_ENEMY, "stage": "攻击链", "value": "致死伤害",
 	 "desc": "击杀敌人时触发，可写 ctx 记录奖惩（贪食/契约 max_hp 奖惩注入点）",
-	 "ctx": "source, target, max_hp_gain, max_hp_loss"},
+	 "ctx": "source, target, killed, max_hp_gain（有符号变化量）"},
 	{"name": HOOK_ON_HEAL, "stage": "受击链", "value": "实际治疗量",
 	 "desc": "治疗完成后触发，可写 ctx 记录附加效果（治疗反应注入点）",
 	 "ctx": "source_type"},

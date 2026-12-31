@@ -5,11 +5,11 @@
 ##   state()                   {scene, battle, turn}（wait_until / act 返回用）
 ##   match_condition(cond)     wait_until 的条件求值
 ##
-## 关键约束：动作最终都落到 battle_controller / ui_controller / 场景的 request_* 上，
-## 与玩家点击同一条校验链；本文件只做"动作 → 入口"的分派和相位前置校验，不改规则。
+## 战斗动作只做 ID 映射，状态和拒绝原因来自战斗层。
 extends RefCounted
 
-## 动作层允许的相位前置校验（UI 本身不拦，避免改变 UI 表现）
+const DeckManager := preload("res://scripts/deck_manager.gd")
+
 var _driver: Node = null
 var _hooked_bc = null
 var _turn: int = 0
@@ -31,6 +31,7 @@ func state() -> Dictionary:
 	if bc != null and bc.get("state_machine") != null:
 		_ensure_battle_hook(bc)
 		out["battle"] = bc.state_machine.get_state_name(bc.state_machine.current_state)
+		out["choosing"] = bc.effect_resolver.selection.is_active()
 		out["turn"] = _turn
 	return out
 
@@ -183,12 +184,9 @@ func _map_actions(scene: Node) -> Array:
 					{"interactable_id": selected_id, "action": str(action_name)}, []))
 	return actions
 
-func _prebattle_actions(scene: Node) -> Array:
-	var actions: Array = []
-	var btn = scene.get("_confirm_btn")
-	var enabled: bool = btn != null and btn.is_visible_in_tree() and not btn.disabled
-	actions.append(_action("battle:deploy", "flow", "出战", enabled, {}, []))
-	return actions
+func _prebattle_actions(_scene: Node) -> Array:
+	var check := DeckManager.validate_battle_deck(GameData.get_deck())
+	return [_action("battle:deploy", "flow", "出战", check.valid, {"error": check.error}, [])]
 
 func _reward_actions(scene: Node) -> Array:
 	return [_action("reward:back", "flow", "返回地图", true, {}, [])]
@@ -196,10 +194,20 @@ func _reward_actions(scene: Node) -> Array:
 func _battle_actions(scene: Node) -> Array:
 	var actions: Array = []
 	var bc = _battle(scene)
-	if bc == null or bc.ui_controller == null or bc.state_machine == null:
+	if bc == null or bc.state_machine == null:
 		return actions
 	var sm = bc.state_machine
-	var uc = bc.ui_controller
+	var plan = bc.turn_plan
+	var choice = bc.effect_resolver.selection
+	if choice.is_active():
+		var options := []
+		for card in choice.options():
+			options.append({"instance_id": str(card.get_instance_id()), "name": card.name})
+		return [
+			_action("choice:confirm", "choice", choice.prompt, true,
+				{"options": options, "min": choice.minimum, "max": choice.maximum}, ["instance_ids"]),
+			_action("choice:skip", "choice", "跳过", true),
+		]
 	# 调试动作（只在 harness 里出现）：把存活敌人直接打到 0，用来跑通"战斗胜利 → 地图结算窗"的真实流程。
 	# 和正常出牌无关，正常游玩不会出现。
 	if sm.is_battle_active():
@@ -207,60 +215,48 @@ func _battle_actions(scene: Node) -> Array:
 	if sm.is_turn_prepare():
 		actions.append(_action("battle:end_turn", "flow", "回合准备", true, {}, []))
 		return actions
-	if not sm.is_player_select():
+	if not plan.can_act():
 		return actions
 	# 调试：把玩家骰速度提到比敌方最高速度还高，用来验证对拼/拦截连线（正常游玩不会出现）
 	actions.append(_action("debug:boost_speeds", "debug", "调试：玩家骰速度高于敌人", true, {}, []))
 	# 骰子 / 卸骰
-	var dice_nodes: Array = uc.get("_dice_nodes")
-	var dice_cards: Array = uc.get("_dice_cards")
-	for i in dice_nodes.size():
-		var node = dice_nodes[i]
-		var value = null
-		if node != null and is_instance_valid(node):
-			value = node.get("dice_value")
-		var loaded = dice_cards[i] if i < dice_cards.size() else null
-		var label := "骰子 %d" % i
-		if value != null:
-			label += " (%s)" % str(value)
+	var waiting: bool = plan.awaiting_slot >= 0
+	for i in plan.player_speeds.size():
+		var value := BattleRules.speed_text(plan.player_speeds[i])
+		var loaded: CardData = plan.card_at(i)
+		var label := "骰子 %d (%s)" % [i, value]
 		if loaded != null:
 			label += " [%s]" % str(loaded.name)
-		actions.append(_action("dice:%d" % i, "dice", label, true,
+		actions.append(_action("dice:%d" % i, "dice", label, not waiting,
 			{"slot": i, "value": value, "card": str(loaded.name) if loaded != null else null}, []))
 		if loaded != null:
 			actions.append(_action("unload:%d" % i, "dice", "卸下 %d: %s" % [i, str(loaded.name)], true,
 				{"slot": i}, []))
 	# 手牌（instance_id 唯一，不用名字/下标）
-	var active: bool = uc.has_active_dice()
-	for card in uc.current_hand_cards.keys():
-		if card == null:
-			continue
+	for card in bc.card_system.get_hand():
 		var card_id := "play:%s" % str(card.get_instance_id())
-		var no_dice: bool = card.is_no_dice()
-		actions.append(_action(card_id, "card", str(card.name), true, {
+		var status: Dictionary = plan.play_status(card)
+		var needs: Array = ["dice"] if status.code == "needs_dice" else []
+		actions.append(_action(card_id, "card", str(card.name), status.ok, {
 			"instance_id": str(card.get_instance_id()),
 			"name": str(card.name),
 			"cost": int(card.cost),
 			"type": str(card.type),
 			"target_type": str(card.target_type),
-			"no_dice": no_dice,
-		}, [] if (active or no_dice) else ["dice"]))
+			"no_dice": card.is_no_dice(),
+		}, needs))
 	# 等目标时给出敌骰目标动作
-	if int(uc.get("_awaiting_dice_target")) >= 0:
-		var bars: Dictionary = uc.get("_enemy_dice_bars")
-		var enemy_keys: Array = bars.keys()
-		enemy_keys.sort()
-		for ei in enemy_keys:
-			var nodes: Array = bars[ei].get("nodes", [])
-			for si in nodes.size():
-				if nodes[si] != null and is_instance_valid(nodes[si]):
+	if waiting:
+		for ei in plan.enemy_speeds:
+			for si in plan.enemy_speeds[ei].size():
+				if plan.target_enemy(ei, si) != null:
 					actions.append(_action("target:%d:%d" % [ei, si], "target",
 						"目标 敌%d 骰%d" % [ei, si], true,
 						{"enemy_index": ei, "slot_index": si}, []))
 	# 推进回合
-	var needs_target: bool = uc.has_unresolved_dice_targets()
-	actions.append(_action("battle:end_turn", "flow", "回合开始", not needs_target, {},
-		["target"] if needs_target else []))
+	var confirm: Dictionary = plan.confirmation_status()
+	actions.append(_action("battle:end_turn", "flow", "回合开始", confirm.ok, {},
+		["target"] if confirm.code == "needs_target" else []))
 	return actions
 
 # ============================================================================
@@ -271,18 +267,12 @@ func perform(id: String, params: Dictionary = {}) -> Dictionary:
 	var scene = _current_scene()
 	if scene == null or not is_instance_valid(scene):
 		return _result(false, "wrong_state")
+	if id.get_slice(":", 0) in ["dice", "unload", "play", "target", "choice"] or id == "battle:end_turn":
+		return _perform_battle(_battle(scene), id, params)
 	var action: Dictionary = _find_action(scene, id)
 	if action.is_empty():
-		# 动作表里没有（相位不对/目标已消失）时仍按 id 前缀给出准确错误码，
-		# 例如 TURN_PREPARE 调 dice:0 → wrong_state，旧卡 id → not_found。
-		return _perform_unlisted(scene, id)
+		return _result(false, "not_found")
 	match str(action.get("kind", "")):
-		"dice":
-			return _perform_dice(scene, id, action)
-		"card":
-			return _perform_card(scene, id, params, action)
-		"target":
-			return _perform_target(scene, action)
 		"flow":
 			return _perform_flow(scene, id)
 		"map":
@@ -294,42 +284,37 @@ func perform(id: String, params: Dictionary = {}) -> Dictionary:
 		_:
 			return _result(false, "not_found")
 
-func _perform_unlisted(scene: Node, id: String) -> Dictionary:
-	if id == "debug:boost_speeds":
-		return _debug_boost_speeds(scene)
-	var bc = _battle(scene)
-	if id.begins_with("dice:"):
-		if not _in_player_select(scene) or bc == null:
-			return _result(false, "wrong_state")
-		return _wrap(bc.request_select_dice(int(id.substr("dice:".length()))))
-	if id.begins_with("unload:"):
-		if not _in_player_select(scene) or bc == null:
-			return _result(false, "wrong_state")
-		return _wrap(bc.request_unload_dice(int(id.substr("unload:".length()))))
-	if id.begins_with("target:"):
-		var parts := id.split(":")
-		if parts.size() != 3:
-			return _result(false, "not_found")
-		if not _in_player_select(scene) or bc == null:
-			return _result(false, "wrong_state")
-		return _wrap(bc.request_select_target(int(parts[1]), int(parts[2])))
-	if id.begins_with("play:"):
-		if not _in_player_select(scene) or bc == null or bc.ui_controller == null:
-			return _result(false, "wrong_state")
-		var card = _find_card(bc.ui_controller, id.substr("play:".length()))
-		if card == null:
-			return _result(false, "not_found")
-		var card_node = bc.ui_controller.get_card_node(card) if bc.ui_controller.has_method("get_card_node") else null
-		return _wrap(bc.request_play_card(card, -1, card_node))
-	if id == "debug:kill_enemies":
-		return _debug_kill_enemies(scene)
-	if id == "battle:end_turn" and bc != null:
+func _perform_battle(bc, id: String, params: Dictionary) -> Dictionary:
+	if bc == null:
+		return _result(false, "wrong_state")
+	if id == "battle:end_turn":
 		return _wrap(bc.request_end_turn())
+	if id == "choice:skip":
+		return _wrap(bc.effect_resolver.selection.submit([]))
+	if id == "choice:confirm":
+		var choice = bc.effect_resolver.selection
+		if not choice.is_active():
+			return _result(false, "wrong_state")
+		var ids = params.get("instance_ids")
+		if not ids is Array or ids.is_empty():
+			return _result(false, "disabled")
+		var selected := []
+		var options: Array = choice.options()
+		for instance_id in ids:
+			selected.append(_find_card(options, str(instance_id)))
+		return _wrap(choice.submit(selected))
+	var parts := id.split(":")
+	if parts.size() == 2 and parts[0] == "play":
+		var card = _find_card(bc.card_system.get_hand(), parts[1])
+		return _wrap(bc.request_play_card(card, int(params.get("dice_index", -1))))
+	if parts.size() == 2 and parts[1].is_valid_int():
+		if parts[0] == "dice":
+			return _wrap(bc.request_select_dice(int(parts[1])))
+		if parts[0] == "unload":
+			return _wrap(bc.request_unload_dice(int(parts[1])))
+	if parts.size() == 3 and parts[0] == "target" and parts[1].is_valid_int() and parts[2].is_valid_int():
+		return _wrap(bc.request_select_target(int(parts[1]), int(parts[2])))
 	return _result(false, "not_found")
-
-func _in_player_select(scene: Node) -> bool:
-	var bc = _battle(scene)
-	return bc != null and bc.state_machine != null and bc.state_machine.is_player_select()
 
 ## 调试：秒杀存活敌人（harness 用；与 battle.gd 的"秒杀敌人"测试按钮同一做法）。
 ## 用来跑通"真实战斗胜利 → 回地图 → 结算窗"的流程，不是玩家动作。
@@ -345,67 +330,21 @@ func _debug_kill_enemies(scene: Node) -> Dictionary:
 
 func _debug_boost_speeds(scene: Node) -> Dictionary:
 	var bc = _battle(scene)
-	if bc == null or bc.ui_controller == null:
+	if bc == null or not bc.turn_plan.can_act():
 		return _result(false, "wrong_state")
-	var uc = bc.ui_controller
 	# 取敌方骰子最高速度 +1，保证玩家所有骰子都比它快
 	var top := 1
-	for bar in (uc.get("_enemy_dice_bars") as Dictionary).values():
-		for s in bar.get("speeds", []):
+	for speeds in bc.turn_plan.enemy_speeds.values():
+		for s in speeds:
 			top = maxi(top, int(s))
-	var nodes: Array = uc.get("_dice_nodes")
-	var speeds: Array = uc.get("_dice_speeds")
-	for i in nodes.size():
-		var v := top + 1
-		if i < speeds.size():
-			speeds[i] = v
-		uc._set_dice_value(nodes[i], v)
+	bc.turn_plan.player_speeds.fill(top + 1)
+	if bc.ui_controller:
+		bc.ui_controller.reveal_player_dice()
+		bc.ui_controller.refresh_plan()
 	return _result(true, "ok")
-
-
-func _perform_dice(scene: Node, id: String, action: Dictionary) -> Dictionary:
-	var bc = _battle(scene)
-	if bc == null or bc.state_machine == null:
-		return _result(false, "wrong_state")
-	if not bc.state_machine.is_player_select():
-		return _result(false, "wrong_state")
-	var slot: int = int(action.get("params", {}).get("slot", -1))
-	if id.begins_with("unload:"):
-		return _wrap(bc.request_unload_dice(slot))
-	return _wrap(bc.request_select_dice(slot))
-
-func _perform_card(scene: Node, _id: String, params: Dictionary, action: Dictionary) -> Dictionary:
-	var bc = _battle(scene)
-	if bc == null or bc.state_machine == null:
-		return _result(false, "wrong_state")
-	if not bc.state_machine.is_player_select():
-		return _result(false, "wrong_state")
-	var uc = bc.ui_controller
-	if uc == null:
-		return _result(false, "wrong_state")
-	var card = _find_card(uc, str(action.get("params", {}).get("instance_id", "")))
-	if card == null:
-		return _result(false, "not_found")
-	var dice_index: int = int(params.get("dice_index", -1))
-	var card_node = uc.get_card_node(card) if uc.has_method("get_card_node") else null
-	return _wrap(bc.request_play_card(card, dice_index, card_node))
-
-func _perform_target(scene: Node, action: Dictionary) -> Dictionary:
-	var bc = _battle(scene)
-	if bc == null or bc.state_machine == null:
-		return _result(false, "wrong_state")
-	if not bc.state_machine.is_player_select():
-		return _result(false, "wrong_state")
-	var p: Dictionary = action.get("params", {})
-	return _wrap(bc.request_select_target(int(p.get("enemy_index", 0)), int(p.get("slot_index", 0))))
 
 func _perform_flow(scene: Node, id: String) -> Dictionary:
 	match id:
-		"battle:end_turn":
-			var bc = _battle(scene)
-			if bc == null:
-				return _result(false, "wrong_state")
-			return _wrap(bc.request_end_turn())
 		"menu:start":
 			return _call_scene(scene, "request_menu_start")
 		"menu:continue":
@@ -434,7 +373,7 @@ func _perform_map(scene: Node, action: Dictionary) -> Dictionary:
 # ============================================================================
 
 ## 条件串：逗号分隔，支持的键：
-##   scene=<stem|名字>  battle=<状态机名>  turn>=N / turn<=N  awaiting_target=true|false
+##   scene=<stem|名字>  battle=<状态机名>  turn>=N / turn<=N  awaiting_target=true|false  choosing=true|false
 func match_condition(cond: String) -> bool:
 	var text := cond.strip_edges()
 	if text.is_empty():
@@ -471,9 +410,9 @@ func _condition_actual(key: String, st: Dictionary, bc):
 		"turn":
 			return int(st.get("turn", 0))
 		"awaiting_target":
-			if bc == null or bc.ui_controller == null:
-				return false
-			return int(bc.ui_controller.get("_awaiting_dice_target")) >= 0
+			return bc != null and bc.turn_plan.awaiting_slot >= 0
+		"choosing":
+			return st.get("choosing", false)
 		_:
 			return null
 
@@ -500,10 +439,10 @@ func _find_action(scene: Node, id: String) -> Dictionary:
 			return action
 	return {}
 
-func _find_card(uc, instance_id: String):
+func _find_card(cards: Array, instance_id: String):
 	if instance_id.is_empty():
 		return null
-	for card in uc.current_hand_cards.keys():
+	for card in cards:
 		if card != null and str(card.get_instance_id()) == instance_id:
 			return card
 	return null

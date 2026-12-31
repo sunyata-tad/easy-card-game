@@ -9,6 +9,7 @@
 > - 状态只有三种：进行中 / 已完成 / 已停。
 > - 时间用本机时间（Asia/Shanghai）。
 > - 不写凭据、账号、本机用户名路径。
+> **版本边界**：1–40 是当时版本的历史记录，包括第 36 条的同速说法和原黄金结果。2026-12-31 起按 [战斗规则](battle-rules.md) 与 [运行规范](architecture.md) 判断，不沿用旧实测。
 
 ## 台账
 
@@ -54,7 +55,7 @@
 | 38 | lead（2026-12-07） | 2026-12-07 03:0x | 收尾（主人暂停，稍后续） | 当前箭头：端点统一到骰子最上方顶点；对拼最后一个目标/拦截覆盖旧对拼，被覆盖骰用 _rebuild_player_normal_arrow 恢复普通蓝箭头；debug:boost_speeds 可用（调度已修）。**已知问题：同一目标的线会交叉两次**——lane 按来源 y 排、同 y 顺序不稳定，fan 又是 ± 对称，端点同点收束导致二次交换。计划修：排序加 x、fan 与来源 x 单调、去掉对拼额外 ±30。未应用 | scripts/battle/ui_controller.gd、scripts/test/player_actions.gd | 暂停 | 存档已恢复（21:30:01），harness 已关，编辑器未动 |
 | 39 | lead（2026-12-16） | 2026-12-16 09:2x | 继续收尾：修曲线交叉两次 | lane 改为来源 x 升序；fan 改为 (i-(n-1)/2)*36（最左弧最高）；对拼分支删掉 ±30 专用 fan，与普通箭头共用同一路径；删 _port_axis/_hex_edge_point 死代码。实测 513：玩家两骰 6/6 打一枚敌方骰（攻守兼备），后设的骰 1 红蓝对拼、先设的骰 0 恢复普通蓝箭头，两弧嵌套无两次交叉。数值 polyline 验证旧 fan [+18,-18] 相交、新 [-18,+18] 无交点；免费模型 deepseek-v4.1-flash-free 短问答结论一致（长任务耗尽未返回） | scripts/battle/ui_controller.gd；doc/arrow-subsystem.md（重写为当前规则）、C-26 | 已完成（测试窗口已关、存档问题见下） | 失败：备份目录 %TEMP%\\card-userdata-backup-20261206b 被清空（0 文件），恢复复制 0 个；当前 savegame.json 是今天测试档（12-16 09:16:45），12-06 21:30 的原档无法从该备份恢复 |
 | 40 | lead（2026-12-16） | 2026-12-16 10:2x | 补文档漂移：索引缺 3 份、`to-confirm` 死链、`doc/` 未入库 | `doc/README.md` 索引补 3 行（`data-validation` / `framework-gaps` / `arrow-subsystem`），现 33 份 md 全部有索引；`to-confirm.md` §5 的 `doc/math-cards.md` 改成 `.dsh/shared/math-cards.md`（文件一直存在，只是路径写错，不是丢文件）；`git add doc` → 13 M + 13 A，**未 commit**；代码/场景/数据一律未碰 | `doc/README.md`、`doc/to-confirm.md`、`doc/session-log.md` | 已完成 | `check_norms` `pass=23 fail=0`（WARN 1 = `sfx-generation` 引不存在的 `assets/audio/sfx/`）；存档备份仍是 0 文件（主人决定"暂时不管"）；`coding-principles` 500 行刹车全线撞穿（`ui_controller` 2188 行）未处理 |
-
+| 41 | `96ffb025`（T-20261231-engine） | 2026-12-31 15:10 | 对齐玩法、重构组牌与战斗操作、写引擎规范 | **已落地**：组牌与战斗请求、AI 免骰与法师换牌、攻击与击杀反应；补正模板说明、后续选牌等待与延迟攻击。**当前**：开发和离线核对完成，未提交 | `9e0261bf`；[D-015–020](../.dsh/shared/decisions.md)、[运行规范 §7](architecture.md)、[用例](../scripts/test/battle_request_cases.gd)、[结果与边界 §2.13](../.dsh/shared/current-state.md) | 已完成 | **阻塞**：无。**后续验收**：未运行 Godot；真实协程、UI 和保留的旧黄金差异待实机核对 |
 
 ## 追加模板
 

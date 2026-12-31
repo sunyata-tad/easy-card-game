@@ -1,9 +1,10 @@
 # 验证与门禁（Verification）
 
 > 最后验证：2026-11-25（新增驱动/盲测两个 skill 的实跑验证；门禁仍 21/21）
+> **版本边界（2026-12-31）**：旧实测只属于当时的输入路径与环境，不能证明本轮运行结果。`9e0261bf` 之后的入口以 §1.1、§5 和 [引擎运行规范 §8](../../doc/architecture.md) 为准；§1.2、§1.3 和 §6 保留历史证据。
 > 原则：**通过 ≠ 无问题。** 门禁只覆盖它编码的类别；verifier 仍要读 diff、做判断。
 
-## 1. 当前真相（先读这段，再信任何命令）
+## 1. 原环境快照（2026-11-25）
 
 | 项 | 状态 |
 |---|---|
@@ -17,7 +18,7 @@
 | 稳定 headless 测试 | **有**：`scripts/test/run_gate.ps1`（见 §2.1），固定 seed 跑真战斗，输出 `[gate] SUMMARY` + 退出码 |
 | 错误检测 | `get_errors` / 响应里的 `game_errors` 现在读**引擎日志文件**（`scripts/test/log_tail.gd`），已用"注入错误能读到"验证（AC7） |
 
-**结论：项目现在有可重复的运行时验收入口，但它只覆盖一个用例（`battle_baseline`）**。
+**当时的结论：只有一个战斗用例（`battle_baseline`）**。
 其余 6 个门禁（parse/scene/data/effect/diff/all）仍未落地；`gate_effect` 这类静态检查仍靠人读 diff。
 
 ## 1.1 入口怎么跑（一条命令）
@@ -29,6 +30,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 
 # 反例/错误检测专项
 ... -Case error_probe -Golden off
+
+# 2026-12-31 新增内存用例：不走存档与场景导航，仍需要 Godot
+... -Case battle_requests
 ```
 
 - 退出码：`0` 全 PASS ｜ `10` 有 FAIL ｜ `20` harness 自错 ｜ `30` 没拿到 SUMMARY（崩溃/超时）｜ `40` 环境错。
@@ -138,27 +142,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 
 ## 5. 已知限制
 
-- 运行时门禁只覆盖 **1 个用例**（6×斩击 vs 哥布林，2 回合胜利）＋1 个错误检测用例；
-  DEFEAT、多敌人、牌组耗尽、长战斗都没覆盖。
-- `--golden=compare` 是默认值：用户 WIP 落地后 `res://scripts/test/golden/battle_baseline.json` 会变，
-  门禁会 FAIL——这是"变更检测"的正常行为，需要显式 `--golden=write` 并 diff 确认是预期变更。
-- 门禁假设了 `battle_controller` 的一批内部契约（`confirm_player_plays` 收显式数组、相位顺序、
-  `battle_ended` 恰好一次、`_pending_plays` 字段名）。这些文件是用户 WIP，漂移会造成假失败。
-- 干净检出跑不起来（独立问题）：`addons/` 不在 git + `project.godot` 的 `MCPRuntimeProbe` uid autoload，
-  新克隆启动即报错，会让"0 引擎错误"断言失败。
-- `test_scene/` 仍是 untracked 的旧手工脚本，不作为门禁；`scripts/test/` 才是。
+- `all` 运行 `battle_baseline` 和 `battle_requests`；错误探针另跑。前者仍是 6×斩击 vs 哥布林的合成夹具，不是可配置的玩家出战卡组；后者见 [针对性用例](../../scripts/test/battle_request_cases.gd)。不覆盖全流程、多敌人长局或存档往返。
+- `--golden=compare` 仍是默认值。旧基线直接传出牌数组，没有从手牌移出、没有目标骰，既绕开配对又可能重复回收。新驱动真实选槽、装牌、指向、确认，并按实例检查回收。精确血量与回合数仍按旧文件比较，预计会报差异，不能为变绿重录、禁用或跳过比较。
+- `test_scene/` 与开发工具已纳入仓库，手工脚本仍不是门禁；`scripts/test/` 才是。历史检出缺插件的判断不外推到当前版本。
 - gdmcp 依赖编辑器连接；编辑器未开时只能做静态检查 + 上面这条 headless 门禁。
 - 门禁不能证明"好玩"；可玩性靠盲测 + 玩家日记，不靠门禁。
 - 门禁不能证明"需求被正确理解"；AC 由 designer/用户确认。
-- 驱动流程**没有进门禁**：完整玩家流程靠 `card-game-driver` 实跑，换 seed / 新地图要重跑；门禁仍只覆盖战斗基线。
+- 驱动流程**没有进门禁**：完整玩家流程靠 `card-game-driver` 实跑，换 seed / 新地图要重跑。
 - 一致性测试（`action_consistency.tscn`）是**独立命令**，没接进 `run_gate.ps1`；改战斗入口后要手动跑。
-- `reward:back` / `RewardScreen` 只在非无尽战斗出现；无尽模式胜利直接回地图（`battle.gd:188-195`），本次实跑没走到 `reward:back`。
+- 旧 `reward:back` / `RewardScreen` 记录不代表当前入口；现在是胜利返图后展示一次性结算浮窗。
 - 动作 id 不稳定是设计使然：卡 `play:<instance_id>` 每次进战斗变、地图 `map:node:<uid>` 每局变——必须每次 `get_actions` 重新拿，不能缓存。
 - `user://` 写失败只在受限会话（Low IL）出现（2026-11-25 两轮复验）；正常权限可写，`开始游戏 → 确认` 会真的覆盖 `user://savegame.json`（`scripts/save_manager.gd:9`）。
 - Godot 4.7.1 没有 `--user-data-dir`；盲测/自动化前必须备份 `%APPDATA%\Godot\app_userdata\card` 整目录（或只走「继续游戏」），跑后恢复并核 SHA——本次流程见 `evidence/full-access.md`。
 - 根 `game_test_skill.md` 是旧文档（说 autoload 常驻、含 taskkill），**不要照它做**；以 `card-game-driver` 为准。
 
-## 6. harness baseline 现状（2026-11-24 已完成）
+## 6. harness baseline 历史（2026-11-24，当时的完成项与待办）
 
 1. ✅ 确认 Godot 能启动项目：`--headless` + `--log-file <可写路径>`（不写 `user://` 的沙箱也能跑）。
 2. ✅ TestDriver 加载方式：第 9 个 autoload + `-- --harness` 门控（正常游玩不监听）。

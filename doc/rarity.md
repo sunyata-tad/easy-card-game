@@ -42,7 +42,7 @@
 - **绿**：数值高一点，或者带一个平凡效果，但**没有任何一直在起作用的东西**。
 - **蓝**：要么有**残缺的机制**（要搭配才成立），要么没机制但数值或效果明显超一档。
 - **紫**：机制**自洽**；或者没机制，但数值和效果**两条都**拉满。
-- **红**：独特性落在效果或机制上，数值不重要；而且它**只能带一张**。
+- **红**：独特性落在效果或机制上，数值不重要；限制的是**同一张卡**（§6）。
 
 ---
 
@@ -99,8 +99,7 @@
 
 ## 6. 组卡规则
 
-- `unique`：同一张最多 1 张。不同 unique 卡合计不限（暂定）。
-- **状态：未实现。** 全仓没有牌组校验代码（无 `max_copies` / `validate_deck`），要接在卡组工作台的「加入」入口。
+**2026-12-31 主人确认**：唯一性按同一张红卡判，不按全部红卡合计，也不把紫卡视作唯一。完整的上限、计数和生效范围只在 [deck-config-spec.md §2](deck-config-spec.md) 维护。
 
 ---
 
@@ -126,10 +125,10 @@
 
 **已改**：`ui_style.gd` 三张表 + `rarity_name_color` + `rarity_frame_path`；`data/tags.json` 的 rarity 标签；`契约` 的 rarity 与 tag；模板注释；`assets/cards/presets/frames.json` 与 `card_art.json` 的色表；`doc/card-face-spec.md` 里的稀有度列表。
 
-**未做**：
+**实现与证据边界**：
 
 - ~~`frame_unique.png` 不存在~~ **已解决**：素材 2026-12-04 由 `tools/art/gen_card_placeholder.py` 按新五档重新生成 `assets/cards/frame_unique.png`（同时删掉旧的 `frame_uncommon.png`）；代码里 `rarity_frame_path()` 的 `unique → frame_epic.png` 特判直到 **2026-12-06** 才删掉 —— 现在五档一律走 `frame_<rarity>.png`，未知档回退 `basic`。验证：门禁 `pass=21 fail=0 result=PASS`；临时探针 `basic/common/rare/epic/unique` 五个返回值全部 `loader=true file=true`。
-- `unique` 的「只能带 1 张」没有校验。
+- 2026-12-31：加卡、保存、战前校验统一走 `deck_manager.gd`。旧版误限 `epic`；`贪食` 有 `Unique` 词条但 `rarity` 是 `epic`，不能据词条判档。上面的 2026-12-06 记录只验证卡框，不验证组牌。
 
 ---
 

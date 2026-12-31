@@ -195,7 +195,9 @@ func update_energy(available: int, maximum: int, used: int = 0) -> void:
 func _update_energy_display() -> void:
 	if actor == null:
 		return
-	update_energy(actor.energy, actor.max_energy, 0)
+	var bc = _get_battle_controller() if is_player else null
+	var available := maxi(bc.turn_plan.available_energy(), 0) if bc else int(actor.energy)
+	update_energy(available, actor.max_energy, actor.energy - available)
 
 func _create_energy_dot(state: String) -> Control:
 	var dot = Panel.new()
@@ -245,7 +247,7 @@ func _get_pending_buffs() -> Array:
 		return []
 	return bc.get_pending_next_turn_buffs(actor)
 
-## 沿父节点向上找带 battle_controller 的节点（BattleScene 根；同 ui_controller._get_battle_controller 的查找思路）
+## 沿父节点向上找带 battle_controller 的节点（BattleScene 根）
 func _get_battle_controller():
 	if _battle_controller != null and is_instance_valid(_battle_controller):
 		return _battle_controller

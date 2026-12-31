@@ -16,6 +16,7 @@ var max_hand_size: int = 10
 
 var draw_pile: Array = []     ## 抽牌堆（牌库）
 var hand: Array = []          ## 手牌（当前可用的卡牌）
+var _in_play: Dictionary = {} ## 已离手，等待撤销或回收的实例；槽号、目标由战斗规划持有
 var discard_pile: Array = []  ## 弃牌堆（使用后进入此处）
 var exhaust_pile: Array = []  ## 消耗堆（本场战斗不再使用）
 
@@ -40,6 +41,7 @@ func _init():
 func initialize_deck(deck: Array) -> void:
 	draw_pile.clear()
 	hand.clear()
+	_in_play.clear()
 	discard_pile.clear()
 	exhaust_pile.clear()
 	
@@ -89,27 +91,47 @@ func draw_cards(count: int) -> Array:
 	
 	return drawn_cards
 
-## 从手牌移除但不回收（不占骰位的"直接打出"用：先移除防重复打出/被自己的搜索抽到，结算完再洗回）
-func remove_from_hand_only(card: CardData) -> bool:
-	if not hand.has(card):
+func is_in_play(card: CardData) -> bool:
+	return _in_play.has(card)
+
+func can_take_for_play(card: CardData) -> bool:
+	return card != null and hand.has(card) and not is_in_play(card)
+
+## 装槽与即时打出都先离手，不能被手牌效果选中或被自己的检索抽到。
+func take_for_play(card: CardData) -> bool:
+	if not _take_hand_card(card):
 		return false
-	hand.erase(card)
 	hand_changed.emit(hand)
 	return true
 
-## 打出手牌中的一张卡牌（牌必须在 hand 中）
-## 旧流程/敌人出牌用：从 hand 移除并回收到牌库/消耗堆
-func play_card(card: CardData, target = null) -> bool:
-	if not hand.has(card):
+func _take_hand_card(card: CardData) -> bool:
+	if not can_take_for_play(card):
 		return false
 	hand.erase(card)
+	_in_play[card] = true
+	return true
+
+## 撤销不是一次抽牌、生成或打出。
+func return_to_hand(card: CardData) -> bool:
+	if not _in_play.erase(card):
+		return false
+	hand.append(card)
+	hand_changed.emit(hand)
+	return true
+
+## 敌人意图在手牌中保留到结算，回收后再通知手牌变化。
+func play_card(card: CardData, target = null) -> bool:
+	if not _take_hand_card(card):
+		return false
 	recycle_played_card(card, target)
 	hand_changed.emit(hand)
 	return true
 
-## 回收已打出的卡牌到牌库/消耗堆（不检查 hand，不修改 hand）
-## 新流程玩家结算用：装载到骰子阶段已从 hand 移除，结算阶段调用此方法回收
 func recycle_played_card(card: CardData, target = null) -> void:
+	# 广播前消费凭据，回调重入也不能把同一张牌回收两次。
+	if not _in_play.erase(card):
+		push_error("CardSystem: 不能回收未离手或已回收的卡牌")
+		return
 	# 时点 recycle.pre：打出的牌回牌堆之前（§6.1 牌堆时点；main 留空）
 	TimingBusScript.emit(HookRegistry.TIMING_RECYCLE_PRE, {"card": card, "target": target})
 	if card.has_tag("Exhaust"):
@@ -125,6 +147,9 @@ func recycle_played_card(card: CardData, target = null) -> void:
 
 ## 直接将一张卡牌加入手牌（不从抽牌堆抽取，是卡牌效果产生的）
 func add_to_hand(card: CardData) -> void:
+	if card == null or hand.has(card) or is_in_play(card) or draw_pile.has(card) or exhaust_pile.has(card):
+		push_error("CardSystem: 加入手牌需要新的卡牌实例")
+		return
 	hand.append(card)
 	card_added_to_hand.emit(card)
 	card_drawn.emit(card)
@@ -153,13 +178,27 @@ func search_draw_pile(card_id: String) -> CardData:
 func search_and_draw(card_id: String) -> CardData:
 	var card = search_draw_pile(card_id)
 	if card != null:
+		draw_selected([card])
+	return card
+
+## 从牌堆取指定实例，不等于新生成一张同名牌。
+func draw_selected(cards: Array, notify_added: bool = false) -> void:
+	if cards.is_empty():
+		return
+	var seen := {}
+	for card in cards:
+		if not draw_pile.has(card) or seen.has(card):
+			push_error("CardSystem: 选中的卡牌不在抽牌堆或重复")
+			return
+		seen[card] = true
+	for card in cards:
 		draw_pile.erase(card)
 		hand.append(card)
+		if notify_added:
+			card_added_to_hand.emit(card)
 		card_drawn.emit(card)
-		hand_changed.emit(hand)
-		_emit_deck_count()
-		return card
-	return null
+	hand_changed.emit(hand)
+	_emit_deck_count()
 
 
 ## 获取手牌副本（防止外部直接修改内部数组）
@@ -187,13 +226,8 @@ func search_draw_by_tag(tag: String) -> CardData:
 func search_and_draw_by_tag(tag: String) -> CardData:
 	var card = search_draw_by_tag(tag)
 	if card != null:
-		draw_pile.erase(card)
-		hand.append(card)
-		card_drawn.emit(card)
-		hand_changed.emit(hand)
-		_emit_deck_count()
-		return card
-	return null
+		draw_selected([card])
+	return card
 
 
 ## 随机消耗一张手牌
