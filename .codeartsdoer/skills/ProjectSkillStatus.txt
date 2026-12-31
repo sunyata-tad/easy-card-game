@@ -1,0 +1,5 @@
+godot-ui-structure-analysis=true
+pixel-art-ui-asset-generation=true
+godot-gdscript-code-audit=true
+gdscript-hook-extension-point-design=true
+windows-dev-env-toolchain-migration=true

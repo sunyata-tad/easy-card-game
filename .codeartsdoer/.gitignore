@@ -1,0 +1,9 @@
+# 2026-12-31：只把提示词 / 技能 / 经验文档纳入版本库；
+# 本地缓存、索引库、会话轨迹、临时运行日志等仍只留在本机。
+/*
+!/.gitignore
+!/skills/
+!/rule/
+!/experience-reuse/
+!/package.json
+!/mem-exp-config.json

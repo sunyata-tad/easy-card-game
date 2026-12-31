@@ -24,6 +24,17 @@
 # 人类文档（台账 / 术语 / 规范 / 设计说明）
 !doc/
 
+# 开发资料（2026-12-31 起入库：提示词 / 技能 / 经验 / 工具；用户临时要在外面拉取）
+!.dsh/
+!AGENTS.md
+!开发计划.md
+!game_test_skill.md
+!test_scene/
+!.codeartsdoer/
+!.vscode/
+!.arts/
+!tools/
+
 # 源码与资源目录（目录内部全部记录，新增文件自动纳入版本控制）
 !scenes/
 !scripts/
@@ -34,16 +45,9 @@
 
 # --- 全局忽略：任何位置都不记录 ---
 
-# 开发流程 / agent 工具产物（公开仓库不收录：这些是"怎么开发"，不是"游戏内容"）
-.dsh/
-AGENTS.md
-开发计划.md
-test_scene/
-.codeartsdoer/
+# 仅本机工具 / 索引缓存（不入库）
 .gdmcp/
 .codegraph/
-.arts/
-.vscode/
 
 # Godot 编辑器缓存
 .godot/
@@ -73,6 +77,10 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Python 缓存
+__pycache__/
+*.pyc
 
 # 演示产物不进库（试听带 / 网格预览 / 示例图标渲染），素材源码和游戏成品照常入库
 /art_assets/sfx/reel.wav

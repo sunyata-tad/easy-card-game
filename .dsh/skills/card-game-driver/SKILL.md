@@ -1,0 +1,249 @@
+---
+name: card-game-driver
+description: 用 TestDriver socket 驱动卡牌项目（Godot 4.7）跑真实玩家流程：带 --harness 启动、批量点按钮/选骰/出牌/选目标/结束回合、截图、读引擎报错；只做玩家能做的操作。
+---
+
+# card-game-driver — 游戏驱动
+
+## 一句话
+
+通过 `scripts/test/test_driver.gd` 的 socket 接口操作正在运行的游戏，像玩家一样点按钮、选骰子、出牌、选目标、结束回合，并把**状态、截图、引擎报错**带回来。
+
+## 什么时候用
+
+- 需要真的把游戏跑起来验证流程（主菜单 → 地图 → 战斗 → 结算）。
+- 盲测玩家（`card-playtester`）要操作游戏。
+- 排查只有运行时才出现的问题（UI、报错、卡死）。
+
+不用于：静态检查（用门禁）、改代码、改数值。
+
+## 前置
+
+- Godot console exe：脚本会自动找（`-Godot` → `$env:GODOT_BIN` → 项目上一级的 `Godot*\*_console.exe`）。
+- Python 3（`test_scene/game_test_tool.py`）。
+- 端口 **9876**，只绑 `127.0.0.1`；`TEST_DRIVER_PORT` / `-Port` 可改。
+
+## 启动：必须带 `--harness`
+
+`test_driver.gd` 只在命令行 `--` 之后的 user args 里出现 `--harness` 时才监听；正常游玩 / 编辑器 F5 不会监听。**不要**用普通方式启动后期待 socket 可用。
+
+DSH 里命令进程一结束会收拾整棵进程树，所以必须放**后台 job** 并加 `-KeepAlive`：
+
+```
+& .\scripts\test\run_harness.ps1 -Port 9876 -Resolution "1600x900" -KeepAlive
+```
+
+- 看到 `[harness] ready pid=... port=9876` 才算起来。
+- 端口已有人在听时脚本只打印 `ready (already listening; not started by this script)`：不重复起、也不碰别人的进程。
+- 结束（只停自己写下的 pidfile；会校验 exe 路径 + 启动时间，拒绝停别人的 Godot）：
+
+```
+& .\scripts\test\run_harness.ps1 -Port 9876 -Stop
+```
+
+- 退出码：`0` 就绪 / 已就绪 / 已停；`21` 进程早退；`22` 超时（已清理自己起的进程）；`23` 找不到 exe；`24` 拒绝停（pidfile 校验不过）。
+- 日志在 `%TEMP%\card-harness-<port>-<时间>.log`，`[TestDriver]` 行和引擎报错都在里面。
+
+## 发一批命令
+
+用 JSON 文件（推荐），别在 PowerShell 里拼带引号的 JSON——5.1 会把内嵌引号吃掉：
+
+```
+python test_scene/game_test_tool.py -t 120 -d <截图目录> -f batch.json -o result.json
+```
+
+- `-f` 输入 JSON（UTF-8；带 BOM 也认）
+- `-o` 结果写文件（**读这个文件，不要读控制台**）
+- `-t` socket 超时秒（默认 30；批次里 `wait` 多就加大）
+- `-d` 截图目录（默认 `<test_scene>/screenshots_tool`，按脚本位置解析，不依赖 cwd；`TEST_SCREENSHOT_DIR` 也可）
+- `-p` 端口（默认 9876 / `TEST_DRIVER_PORT`）
+
+批量格式：
+
+```json
+{
+  "commands": [
+    {"cmd": "click", "args": {"target": "开始游戏"}, "delay": 1.5},
+    {"cmd": "get_state"}
+  ],
+  "screenshot": true,
+  "screenshot_each_step": false,
+  "stop_on_error": false
+}
+```
+
+- 每条命令 `delay` 默认 0.3s；`screenshot: true` 在批次末尾截一张。
+- 返回：`success`、`results[]`（每条 `cmd/success/data/error`）、`errors[]`、`game_errors[]`、`screenshot_file`。
+- **中文显示**：PowerShell 控制台会把 UTF-8 显示成乱码。按钮文字、卡名一律以 `-o` 的 JSON 文件为准（用 read 工具看），不要从控制台复制。
+
+## 语义动作（默认用法，2026-11-25 起）
+
+不再靠按钮文字/卡名/坐标/手牌下标；用**动作 id**，和玩家点击走同一条 `request_*` 链。
+
+```json
+{"cmd": "get_actions"}
+→ {"state": {"scene": "BattleScene", "battle": "PLAYER_SELECT", "turn": 1},
+   "actions": [{"id": "dice:0", "kind": "dice", "label": "骰子 0 (4)",
+                "enabled": true, "params": {"slot": 0, "value": "4", "card": null}, "needs": []}]}
+```
+
+```json
+{"cmd": "act", "args": {"id": "dice:0"}}
+{"cmd": "act", "args": {"actions": [{"id": "dice:0"}, {"id": "play:<instance_id>"},
+                                     {"id": "target:0:0"}, {"id": "battle:end_turn"}]}}
+→ {"ok": true, "code": "ok", "state": {...}}   // 批量：{"results": [...] , "state": {...}}
+```
+
+```json
+{"cmd": "wait_until", "args": {"cond": "battle=PLAYER_SELECT", "timeout": 10}}
+→ {"matched": true, "waited": 0.4, "state": {...}}
+```
+
+- `act` 默认等状态稳定（3 次轮询 / 超时）；`battle:end_turn` 会等过 `RESOLVING/TURN_END/ENEMY_SELECT`。等不到 → `code="timeout"`（动作可能已生效，看 `state`）。
+- `wait_until` 条件可组合（逗号=同时满足）：`scene=<stem>`、`battle=<状态机名>`、`awaiting_target=true|false`、`turn>=N` / `turn<=N`。`turn` 从第一次 `PLAYER_SELECT` 记 1。
+- 错误码：`wrong_state`（相位/场景不对）、`not_found`（id 不存在/旧卡）、`disabled`（按钮/槽位/能量不允许）、`needs_dice`（该先选骰）、`needs_target`（还有攻击卡没选目标）、`timeout`。
+
+### 动作 id
+
+| 类别 | id | 说明 |
+|---|---|---|
+| 卡 | `play:<CardData.instance_id>` | 每次进战斗会变；从 `get_actions` 拿，不要猜 |
+| 骰子 | `dice:<slot>` | 选中/切换激活骰子 |
+| 卸骰 | `unload:<slot>` | 只有该槽装了牌才出现 |
+| 目标 | `target:<enemy_idx>:<slot_idx>` | 只在 `awaiting_target=true` 时出现 |
+| 推进回合 | `battle:end_turn` | 相位自动分派：回合准备 / 回合开始 |
+| 地图 | `map:node:<uid>` | 楼层 `layer_N`；交互物 `interactable:<id>`；动作 `action:<id>:<动作>` |
+| 流程 | `menu:start` / `menu:continue` / `menu:confirm` / `battle:deploy` / `reward:back` | 菜单/确认/出战/结算 |
+
+典型一回合：`battle:end_turn`（准备）→ `dice:0` → `play:<id>` → `target:0:0` → `battle:end_turn`（结算）→ `wait_until battle=PLAYER_SELECT`。
+
+## 旧命令（legacy，23 条仍保留）
+
+> 仍可用，语义没动；只建议在**验证 UI 本身**（按钮/弹窗/坐标/动画/截图问题）时用。
+> 正常驱动请用上面的 `act`；用旧命令时按钮文字/卡名仍要以 `-o` 的 JSON 为准。
+
+
+| 命令 | 参数 | 实测行为 / 注意 |
+|---|---|---|
+| `ping` | — | 返回 `pong`；启动后先发它 |
+| `get_state` | — | 非战斗：`scene`、`scene_file`、`scene_children`。战斗额外给 `hand`、`enemies`、`player`、`dice`、`enemy_dice`、`dice_targets`、`battle_state`、`active_dice`、`awaiting_dice_target`、`draw_pile_count`、`hand_visible` |
+| `get_scene` | — | `{"scene": "MapScreen"}` |
+| `get_scene_info` | — | 场景名 / class / `scene_file` / `in_battle` / 子节点 / 按钮 |
+| `list_buttons` | — | `[{text, path, disabled, visible}]`；弹窗条目 `type:"dialog"`，有取消键时带 `cancel_text`。**自己按 `visible`/`disabled` 过滤**；已关闭但没销毁的弹窗仍会列出（`visible:false`） |
+| `click` | `{"target": "文字"}` | Button 按文字**精确**匹配；弹窗按 ok 文字（如 `确认`）或 cancel 文字（如 `取消`）。**隐藏节点拒绝点击**（返回 `button hidden`） |
+| `select_dice` | `{"index": 0}` | 需要战斗中且索引有效；成功后 `get_state.active_dice` 改变、手牌滑入（`hand_visible=true`） |
+| `unload_dice` | `{"index": 0}` | 右键卸载该骰子装载的卡 |
+| `play_card` | `{"card_name": "烈斩"}` | 先 `select_dice`；装载到该骰子，攻击卡进入等目标状态（`awaiting_dice_target`） |
+| `select_enemy_dice` | `{"enemy_index": 0, "slot_index": 0}` | 攻击卡的选目标。**以 `get_state.dice_targets` 是否变化为准**：没有待选目标时调用不会报错但也不生效 |
+| `play_to_target` | `{"card_name","enemy_index","enemy_slot_index"}` | 一步装载 + 选目标；要求 `battle_state=PLAYER_SELECT` 且已选骰子 |
+| `end_turn` | — | 按 `EndTurnButton`；按钮文字会变（`回合准备`/`回合开始`），命令不依赖固定文字 |
+| `inspect` | `{"node_path","props":[...]}` | 从当前场景解析路径（`battle_controller/ui_controller/...`）；只可靠返回**属性**，方法名会返回 Callable 文本 |
+| `dump_tree` | `{"node_path","max_depth"}` | 节点树文本；`root/...` 从根节点开始 |
+| `hand_info` | — | 手牌/骰子节点/容器计数，调试用 |
+| `get_viewport_info` | — | `viewport_size`、`scene_size`；战斗中另有 root/布局计算值 |
+| `screenshot` | `{"path": "绝对路径.png"}` | 存 PNG；绝对路径与 `user://` 都可（2026-11-25 全权限复验）；受限会话里 `user://` 可能写不了，优先绝对路径 |
+| `click_and_capture` | `{"text","count","frame_interval","dir"}` | 按按钮后连拍；`dir` 默认 `user://capture_seq/`（可写时可用），不确定就传绝对路径 |
+| `wait` | `{"time": 2.0}` | 等待 |
+| `wait_stable` | `{"max_wait","stable_frames"}` | **只判场景名稳定**，不代表动画结束 |
+| `press_key` | `{"key":"enter\|escape\|space"}` | 只支持这三个键 |
+| `get_errors` | — | 读引擎日志**新增**行；`detector_broken=true` 表示日志不可读（检测器坏了，不等于"没错误"） |
+| `inject_error` | — | 自检：注入 1 条 `push_error` + 1 条空调用错误，之后 `get_errors` 应看到 2 条 |
+
+返回里的 `game_errors` 是同一批命令执行期间的引擎错误；`errors[]` 是命令失败。
+
+## 批量决策：哪些连着跑，哪些停下看
+
+**可以连着跑（固定流程，可一条 `act` 批量）**
+- 菜单：`menu:start` → `menu:confirm`
+- 进战斗：`map:node:interactable:<id>` → `map:node:action:<id>:战斗` → `battle:deploy`
+- 一回合：`dice:<slot>` → `play:<id>` →（攻击卡）`target:e:s` → `battle:end_turn`
+
+**必须停下看 `get_actions` / `get_state`**
+- 每次到地图：节点/交互物随机，按 id 走；`enabled=false` 的不要点
+- 战斗每回合开始：手牌/骰子点数/能量变了，重新拿 actions
+- `needs` 里有 `dice` / `target`：说明还差前置动作
+- `game_errors` 非空时
+
+**别硬编码**：卡 id（instance_id）、地图节点 uid、按钮文字每局都会变；一律以 `get_actions` 为准。地图第一层不保证是战斗（2026-11-25 实测可能是宝箱/空楼层）。
+
+## 已实测的完整路径（2026-11-25）
+
+```
+start.tscn（menu:start / menu:continue）
+  →（有存档）ConfirmationDialog → menu:confirm
+  → MapScreen（map:node:<楼层>；map:node:interactable:<id>）
+  → map:node:action:<id>:战斗 → PreBattleCardSelect → battle:deploy
+  → BattleScene（battle:end_turn 准备 → PLAYER_SELECT）
+  → dice:<slot> → play:<id> → target:e:s
+  → battle:end_turn（结算）
+  → 胜利后：无尽模式直接回 MapScreen（battle.gd:188-195）；非无尽/无 endless_layer 才进 RewardScreen（reward:back）
+```
+
+- 对拼是**伤害抵消**（高伤减低压，实测 `烈斩 26` 对敌方卡 14 → 造成 12）；速度影响结算先后，本次没验证拦截等更细判定。
+- 手牌是**点骰子后才滑入**（`hand_visible`），不是每回合常驻。
+- 菜单 `menu:start` 只在有存档时弹确认；`menu:confirm` 平时返回 `wrong_state`。
+- 正常权限下 `menu:confirm` 会**真的覆盖存档**（先备份，见玩家边界）。
+
+## 异常处理
+
+| 现象 | 判断 | 处理 |
+|---|---|---|
+| `无法连接游戏 (端口 9876)` | 没起 / 没带 `--harness` / 已退出 | 重新 `run_harness.ps1`，先 `ping` |
+| socket 超时 | 批次总时长超过 `-t` | 加大 `-t` 或拆批次 |
+| 场景不对 | 弹窗/动画/切场景 | 截图 + `list_buttons` 再决定 |
+| `button not found` | 文字不对/该按钮不存在 | 用 `list_buttons` 的真实 `text`；`disabled` 的按钮别点 |
+| `dialog hidden (not clickable)` | 弹窗已关闭但节点还在树里 | 先让弹窗出现（点触发按钮）再点确认/取消 |
+| `SaveManager: Failed to open save file` | 沙箱不给写 `user://`（环境限制，不是产品 bug） | 记录为环境限制；别当回归 |
+| `get_errors` 空 | 可能只是这段时间没有新错误 | 先确认 `detector_broken=false`；空数组 ≠ 无错误 |
+| 进程早退 | 看 `[harness] FAIL: process exited early` | 读 `%TEMP%/card-harness-*.log`，**不要 taskkill** |
+
+## 已知坑：进战斗后再截结算/奖励 / 进战前选牌
+
+**症状**：`act map:node:interactable:endless_battle_N` 返回 True，界面也确实弹出「战斗」确认按钮，
+但接下来 `click`（`path` / `node_path` 两种写法）都报 `button not found: `（名字为空），
+`click_at` 猜坐标连着点空。
+
+**原因**：那是地图上的**连锁确认**——`act` 只打开了确认层，真正的「战斗」按钮是**二层语义动作**，
+`get_actions` 在弹窗帧才会把它列出来。
+
+**正解（2026-11-29 实测通过）**：
+```json
+[{"cmd":"act","args":{"id":"map:node:interactable:endless_battle_3"},"delay":3.0},
+ {"cmd":"get_actions","args":{}},
+ {"cmd":"act","args":{"id":"map:node:action:endless_battle_3:战斗"},"delay":5.0}]
+```
+`get_actions` 返回里会出现：
+```json
+{"id": "map:node:action:endless_battle_3:战斗", "label": "战斗",
+ "params": {"action": "战斗", "interactable_id": "endless_battle_3"}}
+```
+执行它 → 直接进 `PreBattleCardSelect`（再 `出戰` 才真正进战斗）。
+
+**别做的事**：别去猜弹窗按钮的坐标；两次点空就停手，改用 `get_actions`。
+`dump_tree` 里弹窗按钮的 rect 有时拿不到（还没 layout 完）。
+
+## 玩家边界（硬规则）
+
+- 只做玩家能做的操作：点可见按钮、选骰、出牌、选目标、结束回合。
+- **不**用 `inspect`/`dump_tree`/`get_errors` 去改状态；它们是只读调试，不是玩家动作。
+- **不**直接调用游戏内部函数改数值/加牌/改 HP。
+- 隐藏的东西点不到（驱动也会拒绝）——这本身是"玩家也点不到"，不是绕过理由。
+- **存档**：正常权限下 `开始游戏 → 确认` 会**真的覆盖** `user://savegame.json`；自动化/盲测前先备份 `%APPDATA%\Godot\app_userdata\card` 整目录，跑完恢复并核 SHA（Godot 4.7.1 没有 `--user-data-dir`）。
+- 不 taskkill / 不按进程名杀 Godot；只 `run_harness.ps1 -Stop` 停自己起的进程。
+- 不 commit/push；不改产品代码；发现 bug 记录，不顺手修。
+
+## 编辑器 MCP（可选，不替代本驱动）
+
+- 何时用：看场景树 / 读脚本 / 编辑器截图 / 调试器时用 `gdmcp`；跑玩家流程仍用本驱动。
+- 起法：headless 起编辑器并带 `-- --mcp-server`，等 9080，`gdmcp --json doctor` 见 `editor_connected:true` 再用。
+- 停法：只停自己记录的 PID（包装 + 引擎），确认 9080 关闭；不用通配符/映像名杀 Godot。
+- 安全与未验证项见 `doc/godot-mcp.md`：默认 `auto_start=false`，别把 9080 暴露到 LAN。
+
+## 相关
+
+- `scripts/test/test_driver.gd`（驱动 + 命令实现）
+- `scripts/test/run_harness.ps1`（启动/等端口/只停自己）
+- `test_scene/game_test_tool.py`（Python 客户端）
+- `.dsh/skills/card-playtester/SKILL.md`（用这套能力做盲测）
+- `.dsh/shared/verification.md`（门禁与证据要求）
+- 门禁：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1`（真值只认 `[gate] SUMMARY`）
