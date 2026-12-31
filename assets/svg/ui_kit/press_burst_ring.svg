@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- press_burst_ring：96x96 柔光环。中心空（r<52px 处 alpha=0），
+       环形渐变贴外缘，最外 1px 亮边。白图，颜色靠 modulate（样张里 #D9A94A）。
+       不用 filter/mask。光源左上：亮边沿左上->右下从 1.0 淡到 0.35。 -->
+  <defs>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.00" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.58" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.68" stop-color="#ffffff" stop-opacity="0.015"/>
+      <stop offset="0.76" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="0.82" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="0.87" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="0.905" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="0.93" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="0.952" stop-color="#ffffff" stop-opacity="0.44"/>
+      <stop offset="0.972" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="0.988" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="1.00" stop-color="#ffffff" stop-opacity="0.03"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <circle cx="48" cy="48" r="48" fill="url(#halo)"/>
+  <circle cx="48" cy="48" r="47.5" fill="none" stroke="url(#rim)" stroke-width="1"/>
+</svg>

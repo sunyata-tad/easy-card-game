@@ -14,22 +14,33 @@
 ## - Variant 是 Godot 的万能类型，可以容纳任何值（类似 Python 的 Any）
 class_name HookChain
 
-## 存储所有注册的钩子，结构：{ "hook_name": [ {callback, priority, id}, ... ] }
+## 本次结算的钩子调用缓冲（记录 / 清空由 battle_controller 控制）
+const HookCallLogScript := preload("res://scripts/effects/hook_call_log.gd")
+
+## 存储所有注册的钩子，结构：{ "hook_name": [ {callback, priority, id, owner}, ... ] }
 var _hooks: Dictionary = {}
+
+## 这条链属于哪一方："player" / "enemy" / ""（战斗流程链）
+## 只给钩子日志的被动图标分色用，不参与任何结算判定
+var owner_side: String = ""
 
 ## 注册一个钩子回调
 ## @param hook_name: 钩子名称（建议使用 HookRegistry 常量，未文档化会告警）
 ## @param callback: 回调函数，签名为 func(current_value: Variant, context: Dictionary) -> Variant
 ## @param priority: 优先级，数值越小越先执行（类似 Python 的 sorted(key=lambda)）
 ## @param id: 唯一标识，用于后续取消注册
-func register(hook_name: String, callback: Callable, priority: int = 0, id: String = "") -> void:
+## @param owner: 来源信息（给"本次结算的钩子调用"面板用）：
+##   {label: 显示名, kind: "passive"/"buff"/"other", effect: "生效效果一句话",
+##    effect_fn: Callable（可选，层数会变的效果记录时再取）}
+func register(hook_name: String, callback: Callable, priority: int = 0, id: String = "", owner: Dictionary = {}) -> void:
 	_validate_hook_name(hook_name, "register")
 	if not _hooks.has(hook_name):
 		_hooks[hook_name] = []
 	_hooks[hook_name].append({
 		"callback": callback,
 		"priority": priority,
-		"id": id
+		"id": id,
+		"owner": owner
 	})
 	# 每次注册后重新排序，确保执行顺序正确
 	_hooks[hook_name].sort_custom(func(a, b): return a.priority < b.priority)
@@ -54,7 +65,10 @@ func trigger(hook_name: String, value: Variant = null, context: Dictionary = {})
 	# 按 priority 从小到大的顺序依次调用
 	for hook in _hooks[hook_name]:
 		# .call() 是 Callable 类型的方法，传入参数并返回结果
+		var before_value = current_value
 		current_value = hook.callback.call(current_value, context)
+		# 只记真正被调用到的回调（没注册回调的钩子根本不会进这个循环）
+		HookCallLogScript.add(hook_name, hook, before_value, current_value, owner_side)
 	return current_value
 
 ## 检查指定钩子是否有注册的回调

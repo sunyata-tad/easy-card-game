@@ -1,7 +1,7 @@
 # 卡面规范（v1）
 
 > **一句话**：所有卡面素材存**设计像素（dw）**尺寸，游戏里 2 倍最近邻放大。和 `assets/bg/*_px.png`（576×324 → 2x）是同一套。
-> **唯一口径**：尺寸在 `art_assets/cards/presets/layout.json`，稀有度色在 `scripts/ui_style.gd:15-21`，画法参数在 `art_assets/cards/presets/*.json`。本文只是说明；数字冲突时以 preset 为准。
+> **唯一口径**：尺寸在 `assets/cards/presets/layout.json`，稀有度色在 `scripts/ui_style.gd:15-21`，画法参数在 `assets/cards/presets/*.json`。本文只是说明；数字冲突时以 preset 为准。
 
 ## 1. 尺寸表（照现状，不重排版）
 
@@ -47,31 +47,36 @@
 > - **发软的根因不是旋转，是「线性过滤 + 非整数倍缩放」**。手牌原来 `scale = 0.72`（`card_ui.gd`、`ui_controller.gd` 各写一次）
 >   会把 2 倍像素重采样成糊边；已改成 **1.0**，10 张以内靠**扇形重叠**放下（后面的卡被前面的遮住一部分）。
 > - **整卡过滤改最近邻**：`Card.tscn` 根节点 `texture_filter = 1`，子节点保持默认（`TEXTURE_FILTER_PARENT_NODE`）即继承最近邻。
->   实测生效（`art_assets/draft/cards_v3_hand.png` 边缘是硬边阶梯）。
+>   实测生效（`assets/draft/cards_v3_hand.png` 边缘是硬边阶梯）。
 > - **旋转保留**（`HandLayoutPresets.MAX_ROTATION = 9°`）。旋转后像素块不再对齐屏幕网格，边缘变成**阶梯锯齿**——
 >   这是像素风该有的样子，不是 bug。静止角度下锯齿是稳定的（不闪），只在进出场/悬停动效时轻微跳动，可接受。
-> - **以后要更小只能 0.5（或 1.0）**，禁止 0.7 / 0.75 这种。`HandLayoutPresets.CARD_WIDTH` 是 `160 × 缩放`，改缩放必须同步改它。
-> - 手牌扇形下沉量已按 1.0 重算（`BASE_Y 6→2`、`ARC_DROP 30→14`）：卡高 210、手牌区高 240，
->   再算上绕底边中心旋转造成的约 12.5px 下探，否则最外侧卡的下沿（稀有度色带）会被屏幕裁掉。
+> - **以后要更小只能 0.5（或 1.0）**，禁止 0.7 / 0.75 这种。`HandLayoutPresets.CARD_WIDTH/CARD_HEIGHT` = **130/170 × 缩放**（`scenes/Card.tscn` 的 `custom_minimum_size`），改缩放必须同步改它。
+> - 手牌扇形下沉量按 1.0 算：卡高 **170**、手牌区高 **200**（2026-12-07 从 240 收小，给战场留高度；手牌卡屏幕位置不变）、`ARC_DROP 26`、`BOTTOM_MARGIN 8`；再算上绕底边中心旋转造成的约 12.5px 下探，否则最外侧卡的下沿（稀有度色带）会被屏幕裁掉。
+>   （旧文写的"卡高 210 / BASE_Y 2 / ARC_DROP 14"是 160×210 卡面时代的数字，2026-12-06 按实际 130×170 更正。）
+> - **手牌扇形横向中心（2026-12-06 最终口径：视觉居中）**：这是**视觉问题**，不按"可用位置"算中点——
+>   扇形中心 = **屏幕中线（x=576）**。调用方把屏幕中线换算成容器本地坐标传进 `HandLayoutPresets.get_card_position(..., center_local_x)`，
+>   容器宽度只用来算间距（step），不再决定中心。9 张时最右卡右缘约 1005、与「结束回合」按钮左缘 1002 只擦到 3px；
+>   证据 `.dsh/work/T-20261206-defclash/shots/48_hand_center.png`（4 张卡扇形中心 ≈570，视觉居中）。
+>   （旧口径"可用区 [20,1002] 中点 501 / +25px"已作废。）
 
 ## 4. 命名
 
 ```
-art_assets/cards/card_<id>_art.png     立绘（<id> = data/cards/*.json 的 id 字段）
-art_assets/cards/frame_<rarity>.png    卡框（rarity: basic/common/uncommon/rare/epic）
-art_assets/cards/card_back.png         卡背
-art_assets/cards/presets/*.json        参数（素材的源码，必须入库）
+assets/cards/card_<id>_art.png     立绘（<id> = data/cards/*.json 的 id 字段）
+assets/cards/frame_<rarity>.png    卡框（rarity: basic/common/rare/epic/unique）
+assets/cards/card_back.png         卡背
+assets/cards/presets/*.json        参数（素材的源码，必须入库）
 ```
 
 生成器：`python tools/art/gen_card_placeholder.py [--preview] [--list]`
 - 无参数 = 重出全部 + 逐张自检（尺寸 / alpha 二值 / ≤32 色），有失败则 exit 1。
-- `--preview` 额外出 `art_assets/draft/cards_v1_sheet.png`（上排 5 个卡框 mock，下排 17 张立绘 2 倍）。
+- `--preview` 额外出 `assets/draft/cards_v1_sheet.png`（上排 5 个卡框 mock，下排 17 张立绘 2 倍）。
 
 ## 5. 现状问题（本轮之前）
 
-- `art_assets/frames/frame_*.png` 是 **512×672**，显示 160×210 = **3.2 倍非整数** → 必糊（C-10 的同类问题）。
+- `assets/frames/frame_*.png` 是 **512×672**，显示 160×210 = **3.2 倍非整数** → 必糊（C-10 的同类问题）。
 - 卡面立绘是 512×512 整图，塞进 156×70 的框里：既不是 78×35 的裁切，也不是整数倍。
-- 稀有度名有 5 档（`basic/common/uncommon/rare/epic`，`scripts/card_data.gd:11`），旧 `_set_frame_art()` 只匹配 4 档——`common` 落回 `basic` 的框，所以 `common` 卡与 `basic` 卡长得一样。
+- 稀有度名有 5 档（`basic/common/rare/epic/unique`，`scripts/card_data.gd:11`），旧 `_set_frame_art()` 只匹配 4 档——`common` 落回 `basic` 的框，所以 `common` 卡与 `basic` 卡长得一样。
 - 稀有度 → 卡框的映射原本有**两份**实现：`scripts/ui/card_ui.gd`（`_set_frame_art()`）和 `scripts/deck_config_scene.gd`（自己拼 `frame_path`）。
   **2026-11-28 已统一**到 `UIStyle.rarity_frame_path()`（`scripts/ui_style.gd`），两处都只调它，不再各写 match。新增卡框稀有度时只改这一个函数 + `RARITY_COLORS`。
 - `deck_config_scene.gd` 的卡预览控件是 108×140 / 70×92，把 80×105 的框按 `STRETCH_SCALE` 拉伸约 1.35×（非整数倍）→ 边框像素粗细不均。只设了 `texture_filter = NEAREST` 止损，要真正锐利得把这些控件的尺寸改成 160×210 或 80×105 的整数倍，属卡片预览重排，**未做**。
@@ -80,12 +85,12 @@ art_assets/cards/presets/*.json        参数（素材的源码，必须入库�
 
 | 项 | 值 |
 |---|---|
-| 卡框 | `art_assets/cards/frame_{basic,common,uncommon,rare,epic}.png`（80×105，外 2dw 描边 + 内 1dw 亮边 + 四角 3×3 角饰） |
-| 立绘占位 | `art_assets/cards/card_<id>_art.png` × 17（稀有度暗底 + 2~3 块抽象图形 + 右下角卡序数字） |
-| 卡背 | `art_assets/cards/card_back.png` |
+| 卡框 | `assets/cards/frame_{basic,common,rare,epic,unique}.png`（80×105，外 2dw 描边 + 内 1dw 亮边 + 四角 3×3 角饰） |
+| 立绘占位 | `assets/cards/card_<id>_art.png` × 17（稀有度暗底 + 2~3 块抽象图形 + 右下角卡序数字） |
+| 卡背 | `assets/cards/card_back.png` |
 | 场景 | `scenes/Card.tscn`：`Frame` 改成 StyleBoxFlat 卡身（9-patch 在 2x 下不可用，见 §1 实测）；`FrameArt` / `ArtRect` 设 `texture_filter = 1`；**根节点 `texture_filter = 1`** 让所有子节点继承最近邻 |
 | 代码 | `_set_frame_art()` 只调 `UIStyle.rarity_frame_path()`；手牌缩放 `0.72 → 1.0`（`card_ui.gd` + `ui_controller.gd` 两处）；`HandLayoutPresets.CARD_WIDTH 115 → 160`、`BASE_Y 6→2`、`ARC_DROP 30→14`；`deck_config_scene.gd` 的卡框映射改调 `UIStyle.rarity_frame_path()` |
-| 数据 | 17 张卡的 `art` 全部指向 `card_<id>_art.png`（旧的 7 张 512×512 美术不再被引用，文件保留在 `art_assets/pixel/`，要回退就把 `art` 改回去） |
+| 数据 | 17 张卡的 `art` 全部指向 `card_<id>_art.png`（旧的 7 张 512×512 美术不再被引用，文件保留在 `assets/pixel/`，要回退就把 `art` 改回去） |
 
 > **跑之前必须导入**：新生成的 PNG 在**运行游戏时不会自动导入**（只有编辑器 / `--headless --import` 才会）。
 > 不导入会报 `No loader found for resource: ... (expected type: Texture2D)` 并让 `Card.tscn` 整个加载失败。

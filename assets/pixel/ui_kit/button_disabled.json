@@ -1,0 +1,21 @@
+{
+  "name": "button_disabled",
+  "kind": "button",
+  "_comment": "禁用 60x16 设计像素（=120x32 屏幕）。完整形状保留（含 2px 厚度），整体降两阶：面亮阶 PANEL / 主体 INK / 暗阶 INK；描边只剩 GOLD_D；文字 GOLD_D",
+  "size": [60, 16],
+  "inset": 1,
+  "thickness": 2,
+  "top": [[1, "GOLD_D"]],
+  "bottom": [],
+  "face": "INK",
+  "face_light": "PANEL",
+  "face_light_rows": 2,
+  "face_dark": "INK",
+  "face_dark_rows": 2,
+  "sides": "GOLD_D",
+  "states": {
+    "normal": {},
+    "hover": {},
+    "pressed": {"dy": 1, "thickness": 0}
+  }
+}

@@ -6,8 +6,9 @@
     "energy": 2,
     "energy_regen": 1,
     "slots": 1,
-    "speed": 2,
+    "speed_min": 3,
+    "speed_max": 5,
 
     "description": "来自暗影的刺客，高速攻击但身躯脆弱",
-    "art": "res://art_assets/pixel/enemy_shadow_assassin.png"
+    "art": ""
 }

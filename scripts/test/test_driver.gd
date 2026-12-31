@@ -182,6 +182,12 @@ func _execute_command(action: String, args: Dictionary) -> Dictionary:
 			return _cmd_get_scene_info()
 		"click":
 			return await _cmd_click(args)
+		"hover_at":
+			return await _cmd_hover_at(args)
+		"click_at":
+			return await _cmd_click_at(args)
+		"release_at":
+			return await _cmd_release_at(args)
 		"select_dice":
 			return await _cmd_select_dice(args)
 		"unload_dice":
@@ -645,6 +651,71 @@ func _cmd_select_dice(args: Dictionary) -> Dictionary:
 		return {"success": true, "data": "selected dice %d" % index}
 	return {"success": false, "error": "dice node is null"}
 
+## 把鼠标移到视口坐标 (x, y)，按钮全放开。
+## 走真实输入管线（不是直接 emit gui_input），所以 GUI 的 mouse_entered / hover 会真的触发。
+func _cmd_hover_at(args: Dictionary) -> Dictionary:
+	var pos := Vector2(float(args.get("x", 0)), float(args.get("y", 0)))
+	_push_mouse_motion(pos)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	return {"success": true, "data": {"x": pos.x, "y": pos.y}}
+
+
+## 在视口坐标 (x, y) 左键点一下：先 motion 再按下 + 抬起，同样走真实输入管线。
+## args.hold = true 时只按下不抬起（用来造拖拽：按住 -> 再用 hover_at 移动 -> 截图）。
+func _cmd_click_at(args: Dictionary) -> Dictionary:
+	var pos := Vector2(float(args.get("x", 0)), float(args.get("y", 0)))
+	var hold: bool = args.get("hold", false)
+	_push_mouse_motion(pos)
+	await get_tree().process_frame
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = pos
+	down.global_position = pos
+	Input.parse_input_event(down)
+	await get_tree().process_frame
+	if not hold:
+		var up := InputEventMouseButton.new()
+		up.button_index = MOUSE_BUTTON_LEFT
+		up.pressed = false
+		up.position = pos
+		up.global_position = pos
+		Input.parse_input_event(up)
+		await get_tree().process_frame
+	return {"success": true, "data": {"x": pos.x, "y": pos.y, "hold": hold}}
+
+
+## 松开左键（配合 click_at hold=true 用：按住 -> 移动 -> 松手）
+func _cmd_release_at(args: Dictionary) -> Dictionary:
+	var pos := Vector2(float(args.get("x", 0)), float(args.get("y", 0)))
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = pos
+	up.global_position = pos
+	Input.parse_input_event(up)
+	await get_tree().process_frame
+	return {"success": true, "data": {"x": pos.x, "y": pos.y}}
+
+
+## 合成一条鼠标移动事件，注入当前视口；按键状态取 Input 的真实状态（拖拽需要 button_mask）
+func _push_mouse_motion(pos: Vector2) -> void:
+	# 先把窗口提到前台再 warp：某些平台未聚焦时 warp / 注入都不会更新全局鼠标位置
+	DisplayServer.window_move_to_foreground()
+	Input.warp_mouse(pos)
+	var ev := InputEventMouseMotion.new()
+	ev.position = pos
+	ev.global_position = pos
+	ev.relative = Vector2.ZERO
+	ev.button_mask = 0
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		ev.button_mask |= MOUSE_BUTTON_MASK_LEFT
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		ev.button_mask |= MOUSE_BUTTON_MASK_RIGHT
+	Input.parse_input_event(ev)
+
+
 ## 右键点击骰子取消装载
 func _cmd_unload_dice(args: Dictionary) -> Dictionary:
 	var index: int = args.get("index", 0)
@@ -1006,7 +1077,7 @@ func _cmd_get_viewport_info() -> Dictionary:
 				data["root_size"] = {"x": root.size.x, "y": root.size.y}
 				data["root_global_position"] = {"x": root.global_position.x, "y": root.global_position.y}
 				# 模拟 show_resolve_animation 的位置计算
-				var card_scale := 0.72
+				var card_scale := HandLayoutPresets.CARD_SCALE
 				var card_size = Vector2(160, 210) * card_scale
 				var pivot = Vector2(160 / 2, 210 / 2)
 				var desired_pos_player = Vector2(root_vp.size.x * 0.5 - card_size.x / 2, 110)

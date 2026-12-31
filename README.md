@@ -1,3 +1,5 @@
+> ⚠ **状态（2026-12-03）**：本文描述的是早期规则（大卡组、无能量、15 张卡），与当前实现不符。功能现状见 `.dsh/shared/current-state.md`，方向见 `doc/direction.md`。
+
 # Easy Card Game
 
 一款使用 Godot 4.7 开发的卡牌 roguelike 游戏。

@@ -83,6 +83,6 @@ __pycache__/
 *.pyc
 
 # 演示产物不进库（试听带 / 网格预览 / 示例图标渲染），素材源码和游戏成品照常入库
-/art_assets/sfx/reel.wav
+/assets/sfx/reel.wav
 /assets/fx/*_preview.png
 /assets/ui/svg_example/

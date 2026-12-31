@@ -5,11 +5,11 @@
 > 现行规则在 **§9 像素规则**，动效在 **§10**，卡图尺寸结论在 **§11**。
 >
 > 像素版产物：
-> - 参数源：`art_assets/pixel/ui_kit/*.json`（一个部件一个 json）
+> - 参数源：`assets/pixel/ui_kit/*.json`（一个部件一个 json）
 > - 成品：`assets/ui/pixel_kit/*.png`（原生 1x，不放大存）
 > - 生成器：`tools/art/pixel_ui.py`（PIL 整数网格，零抗锯齿）
-> - 按钮图：`art_assets/draft/pixel_button_1x.png` / `pixel_button_zoom.png`（8×）
-> - 样张：`art_assets/draft/pixel_mockup_1152x648.png`
+> - 按钮图：`assets/draft/pixel_button_1x.png` / `pixel_button_zoom.png`（8×）
+> - 样张：`assets/draft/pixel_mockup_1152x648.png`
 
 ---
 
@@ -58,7 +58,7 @@
 | （对照）12 | 0.0% | 1px×189, 2px×6 | 脆 |
 | （对照）24 / 36 / 48 | 0.0% / 0.0% / 0.0% | 2/3/… px 整数倍 | 脆 |
 
-证据图：`art_assets/draft/font_scale_check.png`（每个字号 1x 一行 + 4x 最近邻放大一行）。
+证据图：`assets/draft/font_scale_check.png`（每个字号 1x 一行 + 4x 最近邻放大一行）。
 
 ### 2.2 结论
 
@@ -73,13 +73,13 @@
 
 ## 3. 六个部件
 
-PNG 全部由 `python tools/art/svg2png.py --in art_assets/svg/ui_kit --out assets/ui/ui_kit --scale 3` 生成（3 倍栅格），下文「PNG 尺寸」是实际文件尺寸。
+PNG 全部由 `python tools/art/svg2png.py --in assets/svg/ui_kit --out assets/ui/ui_kit --scale 3` 生成（3 倍栅格），下文「PNG 尺寸」是实际文件尺寸。
 
 ### 3.1 `arrow_tip` — 箭头尖
 
 | 项 | 值 |
 |---|---|
-| SVG | `art_assets/svg/ui_kit/arrow_tip.svg` |
+| SVG | `assets/svg/ui_kit/arrow_tip.svg` |
 | PNG | `assets/ui/ui_kit/arrow_tip.png`（96×96 = 32×32 @3x） |
 | 画布 | 32×32，24 网格内缩 4px padding（实际占用 10–22.5 × 8.5–23.5） |
 | 几何 | `M10 8.5 L22.5 16 L10 23.5`，开口朝左、尖端朝右 |
@@ -93,7 +93,7 @@ PNG 全部由 `python tools/art/svg2png.py --in art_assets/svg/ui_kit --out asse
 
 | 项 | 值 |
 |---|---|
-| SVG | `art_assets/svg/ui_kit/rune_link_tile.svg` |
+| SVG | `assets/svg/ui_kit/rune_link_tile.svg` |
 | PNG | `assets/ui/ui_kit/rune_link_tile.png`（144×36 = 48×12 @3x） |
 | 周期 | **16px**，48 = 3 个整周期（横向无缝的关键） |
 | 图案 | 斜短划（45°，2px 描边圆头）在 x=2/18/34，起点 2 → 8.6、终点 9.2 → 2.8；圆点在 x=13/29/45，r=1.25 |
@@ -107,7 +107,7 @@ PNG 全部由 `python tools/art/svg2png.py --in art_assets/svg/ui_kit --out asse
 
 | 项 | 值 |
 |---|---|
-| SVG | `art_assets/svg/ui_kit/press_burst_ring.svg` |
+| SVG | `assets/svg/ui_kit/press_burst_ring.svg` |
 | PNG | `assets/ui/ui_kit/press_burst_ring.png`（288×288 = 96×96 @3x） |
 | 结构 | 径向渐变圆（r=48，**中心空**：0–58% 半径 alpha=0）+ 最外 1px 亮边（r=47.5，`stroke-width=1`） |
 | 渐变 | 单层 `<radialGradient>`，stop 从 0.58 起爬到 0.952 峰值 0.44，再收到 0 |
@@ -122,7 +122,7 @@ PNG 全部由 `python tools/art/svg2png.py --in art_assets/svg/ui_kit --out asse
 
 | 项 | 值 |
 |---|---|
-| SVG | `art_assets/svg/ui_kit/hover_sheen.svg` |
+| SVG | `assets/svg/ui_kit/hover_sheen.svg` |
 | PNG | `assets/ui/ui_kit/hover_sheen.png`（192×192 = 64×64 @3x） |
 | 形状 | 斜向梭形（叶形），两端收成尖点：x=4 起、x=60 收，半宽 **9px** |
 | 可拉伸 | 两端 alpha 已为 0，**左右透明**；实际用时拉宽到按钮宽的 1.5 倍，尖点落到按钮圆角外被裁掉，看到的是「淡入—亮—淡出」 |
@@ -134,7 +134,7 @@ PNG 全部由 `python tools/art/svg2png.py --in art_assets/svg/ui_kit --out asse
 
 | 项 | 值 |
 |---|---|
-| SVG | `art_assets/svg/ui_kit/spark_dot.svg` |
+| SVG | `assets/svg/ui_kit/spark_dot.svg` |
 | PNG | `assets/ui/ui_kit/spark_dot.png`（24×24 = 8×8 @3x） |
 | 结构 | 径向渐变（0→0.92、0.30→0.52、0.60→0.20、0.85→0.04、1→0，外圈 **r=3.7**）+ 内核小圆在 (3.2, 3.2)，让「光源左上」在小图上也能读出来 |
 | alpha | 252；**边界像素 alpha 全为 0**（v2 修掉了"方形外框"） |
@@ -191,7 +191,7 @@ v1（`ui_mockup_1152x648.png`）通过的部分不动；v2（`ui_mockup_v2_1152x
 | 4 | 血条数字压在条上糊 | 数字挪到条上方右侧，13px 独立可读 |
 | 5 | 最右光点有方形外框 | `spark_dot` 外圈收到 r=3.7，边界 alpha 实测全 0 → 放大后无方框 |
 
-- 背景：`art_assets/backgrounds/battle_bg.png`（768×768）按 cover 放大到 1152×1152 后垂直居中裁 648；压暗 0.88 + 暗角（0.28，半径²·²）+ 底部 30% 压暗 + 全屏 3% 噪点。（与 v1 相同）
+- 背景：`assets/backgrounds/battle_bg.png`（768×768）按 cover 放大到 1152×1152 后垂直居中裁 648；压暗 0.88 + 暗角（0.28，半径²·²）+ 底部 30% 压暗 + 全屏 3% 噪点。（与 v1 相同）
 - **箭头是真拼的，不是画线**：三次贝塞尔 P0(86,508) P1(350,578) P2(800,404) P3(1020,350)，弧长 956.8px。采样 3000 点建弧长表，从尖端往回按 **48px 步进**取 20 个采样点，每点算切线角 θ，把 `rune_link_tile` 按 `rotate(−θ)` 变换后贴上去（`draw_set_transform + 贴图` 的等价物），alpha 从 0.32（尾）渐变到 1.0（尖）；`arrow_tip` 贴末端、同样转 θ、放大到 40px。v2 只把 backoff 22→16px，让箭头尖接上最后一片瓦片（v1 有一小段空隙）。
 - 按钮：A 凸起铭牌 160×40，x=312/496/680，y=564；hover 叠扫光（1.5 倍宽、按圆角裁），pressed 叠 `press_burst_ring` 压成 190×78 椭圆 @0.42，画在文字下面。
 - 火花：`spark_dot` 9 颗，沿弧长均匀分布、垂直 ±13px 抖动，alpha 0.35–0.80，金。
@@ -199,7 +199,7 @@ v1（`ui_mockup_1152x648.png`）通过的部分不动；v2（`ui_mockup_v2_1152x
 
 重建：
 ```powershell
-python tools/art/svg2png.py --in art_assets/svg/ui_kit --out assets/ui/ui_kit --scale 3
+python tools/art/svg2png.py --in assets/svg/ui_kit --out assets/ui/ui_kit --scale 3
 python tools/art/buttons.py          # 按钮候选 + 2x 对照
 python tools/art/mock_ui.py          # v2 样张
 python tools/art/check_ui_kit.py     # 部件自检
@@ -209,7 +209,7 @@ python tools/art/check_ui_kit.py     # 部件自检
 
 ## 6. 按钮：三方向候选
 
-候选图：`art_assets/draft/button_candidates.png`（1x 真实尺寸 726×884）、`art_assets/draft/button_zoom.png`（2x **原生渲染**——同参数 ×2，不是把 1x 图拉大，1452×1768）。
+候选图：`assets/draft/button_candidates.png`（1x 真实尺寸 726×884）、`assets/draft/button_zoom.png`（2x **原生渲染**——同参数 ×2，不是把 1x 图拉大，1452×1768）。
 每个方向都给了三行：主按钮 160×40 纯文字 / 主按钮 160×40 图标+文字 / 次按钮 120×32 纯文字；每行三态并排。
 图标取上一轮 `arrow_tip` 同族（2px 线性、圆角端头），16px 使用，图标与文字间距 6px。
 
@@ -255,11 +255,11 @@ B 视觉上更像"嵌进面板"，但要多一张 9-patch，建议留给次按�
 
 ## 7. 自检结果（实测，不是"应该"）
 
-证据图：`art_assets/draft/ui_kit_check_sheet.png`（6 张部件 + 4x 平铺 + 三色 modulate 对照）、`art_assets/draft/rune_tile_seam_check.png`（4 次平铺 + 红色标缝）。
+证据图：`assets/draft/ui_kit_check_sheet.png`（6 张部件 + 4x 平铺 + 三色 modulate 对照）、`assets/draft/rune_tile_seam_check.png`（4 次平铺 + 红色标缝）。
 
 | 检查 | 结果 |
 |---|---|
-| 瓦片横向平铺 4 次 | 首列 alpha max=0、末列 max=0；接缝相邻列差 **0.0**；内部相邻列差 max 193（正常图案差）→ **无断线、无重影**。证据：`art_assets/draft/rune_tile_seam_check.png` |
+| 瓦片横向平铺 4 次 | 首列 alpha max=0、末列 max=0；接缝相邻列差 **0.0**；内部相邻列差 max 193（正常图案差）→ **无断线、无重影**。证据：`assets/draft/rune_tile_seam_check.png` |
 | 尺寸 | arrow_tip 96×96、rune_link_tile 144×36、press_burst_ring 288×288、hover_sheen 192×192、spark_dot 24×24（全部 = 设计尺寸 ×3） |
 | 白图无色偏 | 6 张全部 `max|dRGB| = 0`；只有 alpha |
 | 描边宽度 | 横切实测：arrow_tip 4.33px（45°斜切 2px → 2/cos≈3.9–4.3 合理）、rune_link_tile 3.0px（45°斜切 2px → 2.83）、press_burst_ring 亮边 1px（设计值，见 §3.3） |
@@ -377,7 +377,7 @@ B 视觉上更像"嵌进面板"，但要多一张 9-patch，建议留给次按�
 **为什么是这条**：小箭头自带方向，1x 下每颗都能单独读出（8×8 有 4×4 个像素块可数），连起来像"一路在传送"；比斜杠串（1x 下毛）和方块链（最清楚但没方向）都更合适。
 **备选**：`B`（同样箭头、间距 12 px，更透气但链感弱）；`方块链`（最清晰，无方向，只适合纯装饰）。
 
-对照图：`art_assets/draft/link_arrow_scaled.png`（A/B 各 1x + 8x）、`art_assets/draft/link_motifs.png`（四母题 + 无描边对照）、`art_assets/draft/arrow_tip_three.png`（尖四变体）。
+对照图：`assets/draft/link_arrow_scaled.png`（A/B 各 1x + 8x）、`assets/draft/link_motifs.png`（四母题 + 无描边对照）、`assets/draft/arrow_tip_three.png`（尖四变体）。
 
 ### 9.9 改法
 
@@ -428,21 +428,51 @@ python tools/art/pixel_ui.py --check  # 只跑自检
 
 **帧图 / 动图**：
 
-- `art_assets/draft/arrow_flow_preview.gif`：12 帧 @120ms，1x 真实尺寸（660×44），组合 A（斜杠串 + 开口＞尖），流动相位每帧 2 dw（12 帧正好一个 24 dw 周期，首尾无缝）+ 45% 的瓦片做 ±1 dw 竖向抖动。
+- `assets/draft/arrow_flow_preview.gif`：12 帧 @120ms，1x 真实尺寸（660×44），组合 A（斜杠串 + 开口＞尖），流动相位每帧 2 dw（12 帧正好一个 24 dw 周期，首尾无缝）+ 45% 的瓦片做 ±1 dw 竖向抖动。
 - 抖动幅度如果按"1 屏幕像素"（奇数）来，就会踩在 2px 网格中间（违反 §9.1）；要那样得整体改成 1px 网格，是另一个决定。
 
 ### 10.4 帧图样板（如已产出）
 
-- `art_assets/draft/pixel_press_ring_4frames.png`：`press_ring` 4 帧横排（8/16/24/32 屏幕像素方形环），每帧 50ms，GOLD_L→GOLD_D 换色阶，无透明度。
-- `art_assets/draft/arrow_flow_preview.gif`：箭头流动 + 颤动 12 帧。
+- `assets/draft/pixel_press_ring_4frames.png`：`press_ring` 4 帧横排（8/16/24/32 屏幕像素方形环），每帧 50ms，GOLD_L→GOLD_D 换色阶，无透明度。
+- `assets/draft/arrow_flow_preview.gif`：箭头流动 + 颤动 12 帧。
 
 ---
 
 ## 11. 卡图尺寸结论（不是本轮要做的事）
 
-`art_assets/pixel/card_gedang.png` 是 512×512，但像素块是 4px —— 原生只有 **128×128**，存的时候被放大了 4 倍。
+`assets/pixel/card_gedang.png` 是 512×512，但像素块是 4px —— 原生只有 **128×128**，存的时候被放大了 4 倍。
 
 **结论：像素素材的显示尺寸必须是原生尺寸的整数倍，否则像素网格对不上、必然糊。**
 现在卡面显示 160 宽 = 128 的 1.25 倍，属于非整数倍。
 
 占位图是网上找的免费 AI 图，**只当占位**，这轮不动卡面、不改显示尺寸。以后定正式卡图风格时：**按 128 或 256 原生尺寸出图，显示尺寸取整数倍（128→128 / 256，或 128→256）；不要 160。**
+
+## 12. 文字色（2026-12-06 全场景统一）
+
+暗底（`#14121A` / `#0C0B10`）上的文字按**层级**分工，统一定义在 `scripts/ui/pixel_style.gd` 和全局主题 `ui/theme.tres`，不要在界面里再写死灰：
+
+| 常量 | 色值 | 用途 |
+|---|---|---|
+| `PixelStyle.TEXT_PRIMARY` | `#E6E2DA` | 标题/重点：地点名、弹窗标题 |
+| `PixelStyle.TEXT_BODY` | `#D6D0C4` | 正文/默认 Label：描述、日志、说明 |
+| `PixelStyle.TEXT_SECONDARY` | `#C4BEB4` | 小节标签（如「这里有：」）、卡牌类型行 |
+| `PixelStyle.TEXT_HINT` | `#A89F92` | 弱化：占位、辅助（比正文暗但可读） |
+| `PixelStyle.TEXT_BUTTON` | `#E9C97E` | **可点击按钮**（金黄，和正文/标题区分） |
+| `PixelStyle.TEXT_DIM` | `#9A93A3` | 属性页左列等弱化标签（旧 `#8A8298` 已提亮） |
+| `PixelStyle.TEXT_DANGER` | `#F07A6E` | 失败/掉血/危险 |
+| `PixelStyle.TEXT_SUCCESS` | `#9AD48F` | 成功/治疗/正收益 |
+| `PixelStyle.TEXT_INFO` | `#8FC7E8` | 信息/蓝紫标签 |
+| `PixelStyle.GOLD` / `GOLD_L` | `#C8A55A` / `#FFE18C` | 强调：地图名、数值 |
+
+**主题默认值**（`ui/theme.tres`，所有没单独覆盖的控件都吃这套）：
+- `Label/colors/font_color` = `TEXT_BODY`（旧值是 `GOLD #C8A55A`——12px 金棕在暗底上发闷，是"地图灰字看不清"的根因）；
+- `Button/colors/font_color` = `TEXT_BUTTON`，hover/pressed = `#FFF3DC`，disabled = `#8A7A5A`；
+- `OptionButton` / `PopupMenu` / `CheckBox` / `CheckButton` 文字 = `TEXT_BODY`，`LineEdit` 占位 = `#8F8371`；
+- `TooltipLabel` = `TEXT_BUTTON`。
+
+规则：
+- **层级**：标题（近白）> 按钮（金黄）> 正文（暖灰）> 次要标签 > 弱化；不要把所有可点元素都做成和标题一样的白色。
+- **正文不许低于 `TEXT_HINT` 的亮度**；`FACE` / `FACE_L` 只做底色/边框，**不当文字色**。
+- 金色底上的深色字（如 `#1A140A`）保留——那是高对比，不是低对比。
+- 本轮扫了 12 个脚本 37 行 + 2 个 `.tscn` + 全局主题；新界面加字色时从这张表取。
+

@@ -6,6 +6,7 @@ extends Control
 signal actor_clicked(actor)
 
 var sprite: TextureRect = null
+var shadow: ColorRect = null
 var hp_bar: ProgressBar = null
 var block_label: Label = null
 var hp_label: Label = null
@@ -23,8 +24,14 @@ const HP_FILL_COLOR := Color(0.85, 0.25, 0.25, 1)       ## 血条填充色（无
 const BLOCK_FILL_COLOR := Color(1.0, 1.0, 1.0, 1)       ## 血条填充色（有盾，白）
 const BLOCK_BORDER_COLOR := Color(1.0, 1.0, 1.0, 1)     ## 血条外框色（有盾，白）
 const BLOCK_LABEL_COLOR := Color(0.45, 0.75, 1.0, 1)    ## 护盾数字色（蓝）
+const SHADOW_W_RATIO := 0.7                             ## 影子宽 = 角色宽 × 0.7（口径见 assets/bg/README.md）
+const PENDING_ALPHA := 0.55                             ## 「下回合生效」标记的透明度（半透明 = 排队中）
+## 立绘缺失时的纯色占位（外部贴图被删的兜底，见 doc/assets-layout.md；不是新美术）
+const PLACEHOLDER_PLAYER_COLOR := Color(0.38, 0.46, 0.62, 0.9)
+const PLACEHOLDER_ENEMY_COLOR := Color(0.52, 0.36, 0.5, 0.9)
 
 var _hp_fill_style: StyleBoxFlat = null
+var _battle_controller = null                           ## 延迟队列读取用（沿父节点找 BattleScene 根）
 
 static var _buff_db: Dictionary = {}
 var _buff_tooltip_panel: PanelContainer = null
@@ -36,6 +43,7 @@ func _ready():
 
 func _resolve_nodes() -> void:
 	sprite = get_node_or_null("Sprite")
+	shadow = get_node_or_null("Shadow")
 	hp_bar = get_node_or_null("HPBar")
 	block_label = get_node_or_null("BlockLabel")
 	hp_label = get_node_or_null("HPLabel")
@@ -55,11 +63,12 @@ func setup(p_actor, p_is_player: bool = false) -> void:
 			_hp_fill_style = (base_style as StyleBoxFlat).duplicate()
 			hp_bar.add_theme_stylebox_override("fill", _hp_fill_style)
 	if hp_label:
-		hp_label.add_theme_font_size_override("font_size", 10)
+		hp_label.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
 	if block_label:
-		block_label.add_theme_font_size_override("font_size", 10)
+		block_label.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
 		block_label.add_theme_color_override("font_color", BLOCK_LABEL_COLOR)
 	_load_sprite()
+	_layout_shadow.call_deferred()
 	_connect_actor_signals()
 	_update_energy_display()
 	_update_buff_bar()
@@ -70,17 +79,53 @@ func _load_sprite() -> void:
 	if sprite == null:
 		return
 	if is_player:
-		var tex_path = "res://art_assets/pixel/player_fighter.png"
+		var tex_path = "res://assets/pixel/player_fighter.png"
 		if ResourceLoader.exists(tex_path):
 			sprite.texture = load(tex_path)
+			sprite.visible = true
+		else:
+			_use_placeholder(PLACEHOLDER_PLAYER_COLOR)
 	else:
-		if actor and actor.data and actor.data.art != "":
+		if actor and actor.data and actor.data.art != "" and ResourceLoader.exists(actor.data.art):
 			var tex = load(actor.data.art)
 			if tex:
 				sprite.texture = tex
 				sprite.visible = true
 				return
-		sprite.visible = false
+		_use_placeholder(PLACEHOLDER_ENEMY_COLOR)
+
+## 美术缺失时用纯色块占位：不报错、不崩、不加载不存在的资源（外部贴图被删的兜底）
+func _use_placeholder(color: Color) -> void:
+	sprite.texture = _make_placeholder_texture(color)
+	sprite.visible = true
+
+## 现场生成一张纯色纹理（不落盘、不新增素材文件）
+func _make_placeholder_texture(color: Color) -> Texture2D:
+	var img := Image.create(28, 30, false, Image.FORMAT_RGBA8)
+	img.fill(color)
+	return ImageTexture.create_from_image(img)
+
+## 影子：一块 2px 纯色暗条（颜色/高度写在 ActorSlot.tscn 的 Shadow 节点上）。
+## 宽 = 角色宽 × 0.7，居中并落到 2px 网格；贴在槽底边
+## （= 背景带子的脚底线，见 tools/art/gen_bg.py 的 LAYOUT.slot_feet_screen）。
+func _layout_shadow() -> void:
+	if shadow == null or sprite == null or not is_inside_tree():
+		return
+	if sprite.texture == null or not sprite.visible:
+		shadow.visible = false
+		return
+	var slot_w: int = int(size.x)
+	if slot_w < 8:
+		shadow.visible = false
+		return
+	var w: int = int(float(slot_w) * SHADOW_W_RATIO)    # 60 -> 42
+	w -= w % 2                                          # 宽取偶
+	if int((slot_w - w) * 0.5) % 2 != 0:
+		w -= 2                                          # 居中后起点也要是偶数，再退 2px（42 -> 40）
+	var x: int = int((slot_w - w) * 0.5)                # 60,40 -> 10
+	shadow.visible = true
+	shadow.position = Vector2(x, size.y)
+	shadow.size = Vector2(w, shadow.size.y)             # 高度不动，仍是场景里的 2px
 
 func _connect_actor_signals() -> void:
 	if actor == null:
@@ -119,6 +164,9 @@ func _update_hp_display() -> void:
 	if block_label:
 		block_label.text = "+%d" % actor.block if has_block else ""
 		block_label.visible = has_block
+	# 像素血条：颜色直接传给它（有盾=白，无盾=红）
+	if hp_bar and hp_bar.has_method("set_fill_color"):
+		hp_bar.set_fill_color(BLOCK_FILL_COLOR if has_block else HP_FILL_COLOR, has_block)
 	# 血条：有盾→白色填充+白色外框；无盾→红色填充无外框
 	if _hp_fill_style:
 		if has_block:
@@ -182,6 +230,49 @@ func _update_buff_bar() -> void:
 		if info.is_empty():
 			continue
 		buff_bar.add_child(_create_buff_label(info))
+	# 待生效（下回合结算队列）：同样的图标/文字，半透明 + 「下回合」标注
+	# 队列在下一回合开始结算时这些条目消失、变成上面的实 buff，自然"变实"
+	for pending in _get_pending_buffs():
+		var info = _extract_pending_buff_info(pending)
+		if info.is_empty():
+			continue
+		buff_bar.add_child(_create_buff_label(info, true))
+
+## 读「下回合结算队列」里该单位待生效的 buff（拿不到 battle_controller 时返回空）
+func _get_pending_buffs() -> Array:
+	var bc = _get_battle_controller()
+	if bc == null or actor == null or not bc.has_method("get_pending_next_turn_buffs"):
+		return []
+	return bc.get_pending_next_turn_buffs(actor)
+
+## 沿父节点向上找带 battle_controller 的节点（BattleScene 根；同 ui_controller._get_battle_controller 的查找思路）
+func _get_battle_controller():
+	if _battle_controller != null and is_instance_valid(_battle_controller):
+		return _battle_controller
+	var node = self
+	while node != null:
+		var bc = node.get("battle_controller")
+		if bc != null:
+			_battle_controller = bc
+			return bc
+		node = node.get_parent()
+	return null
+
+## 队列条目 {buff_id, stacks, duration} → 和 _extract_buff_info 同形的数据（名字/类型从 buffs.json 补）
+func _extract_pending_buff_info(pending) -> Dictionary:
+	if not (pending is Dictionary):
+		return {}
+	var buff_id: String = str(pending.get("buff_id", pending.get("id", "")))
+	if buff_id.is_empty():
+		return {}
+	var data = _get_buff_data(buff_id)
+	return {
+		"id": buff_id,
+		"name": str(data.get("name", buff_id)),
+		"stacks": int(pending.get("stacks", 1)),
+		"duration": int(pending.get("duration", 1)),
+		"buff_type": str(data.get("buff_type", "buff")),
+	}
 
 func _extract_buff_info(buff) -> Dictionary:
 	var stacks: int = 1
@@ -205,7 +296,7 @@ func _extract_buff_info(buff) -> Dictionary:
 		return {}
 	return {"id": buff_id, "name": buff_name, "stacks": stacks, "duration": duration, "buff_type": buff_type}
 
-func _create_buff_label(info: Dictionary) -> Control:
+func _create_buff_label(info: Dictionary, pending: bool = false) -> Control:
 	var buff_id: String = info.get("id", "")
 	var stacks: int = info.get("stacks", 1)
 	var duration: int = info.get("duration", 0)
@@ -219,7 +310,11 @@ func _create_buff_label(info: Dictionary) -> Control:
 		btn.text = symbol
 	if duration > 0:
 		btn.text += "(%d)" % duration
-	btn.add_theme_font_size_override("font_size", 9)
+	# 待生效：同一个标记加「下回合」小标注 + 半透明，提示"排队中，还没生效"
+	if pending:
+		btn.text += "·下回合"
+		btn.modulate = Color(1, 1, 1, PENDING_ALPHA)
+	btn.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
 	btn.add_theme_color_override("font_color", color)
 	btn.add_theme_color_override("font_hover_color", color)
 	btn.flat = true
@@ -227,7 +322,14 @@ func _create_buff_label(info: Dictionary) -> Control:
 		UIStyle.strip_button_box(btn)
 	btn.custom_minimum_size = Vector2(0, 10)
 	btn.focus_mode = Control.FOCUS_NONE
-	var tooltip_text = _get_buff_tooltip(buff_id, stacks, duration)
+	var tooltip_text: String
+	if pending:
+		var pending_desc = _get_buff_description(buff_id, stacks)
+		if pending_desc.is_empty():
+			pending_desc = _get_buff_symbol(buff_id)
+		tooltip_text = "%s\n下回合开始生效（持续 %d 回合）" % [pending_desc, maxi(duration, 1)]
+	else:
+		tooltip_text = _get_buff_tooltip(buff_id, stacks, duration)
 	if not tooltip_text.is_empty():
 		btn.mouse_entered.connect(_on_buff_label_hovered.bind(tooltip_text, btn))
 		btn.mouse_exited.connect(_on_buff_label_unhovered)
@@ -252,11 +354,11 @@ func _on_buff_label_hovered(text: String, source: Control) -> void:
 	for line in lines:
 		var lbl = Label.new()
 		lbl.text = line
-		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
 		if line == lines[0]:
 			lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5))
 		else:
-			lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+			lbl.add_theme_color_override("font_color", PixelStyle.TEXT_SECONDARY)
 		vbox.add_child(lbl)
 	_buff_tooltip_panel.add_child(vbox)
 	var canvas = get_tree().root
@@ -393,7 +495,7 @@ func show_damage_number(amount: int, kind: String = "damage"):
 	var damage_label = Label.new()
 	damage_label.text = text
 	damage_label.add_theme_color_override("font_color", color)
-	damage_label.add_theme_font_size_override("font_size", 24)
+	damage_label.add_theme_font_size_override("font_size", PixelStyle.FONT_TITLE)
 	damage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	damage_label.position = Vector2(32, 0)
 	add_child(damage_label)

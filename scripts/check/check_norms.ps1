@@ -15,7 +15,7 @@
 #
 # 入库说明：本脚本随仓库进 git（2026-12-01 从 tools/check/ 迁入），但它依赖本机 AGENTS.md 与 .dsh/，
 # 干净克隆里跑不了，属 dev 备份；换项目可整文件带走。
-# 素材例外：assets/、art_assets/ 会被清理/重建（2026-12-01 工作区就有批量删除），
+# 素材例外：assets/ 会被清理/重建（2026-12-01 工作区就有批量删除），
 # 所以来自这两处的反引号路径只 WARN 不 FAIL；其它项目路径（doc/ scripts/ .dsh/ tools/ ...）缺了就是 FAIL。
 
 [CmdletBinding()]
@@ -148,8 +148,8 @@ $skillsDir = Join-Root '.dsh/skills'
 if (Test-Path -LiteralPath $skillsDir) {
     $pathFiles += @(Get-ChildItem -LiteralPath $skillsDir -Recurse -Filter 'SKILL.md' -File | ForEach-Object { $_.FullName })
 }
-$knownPrefix = @('doc/', 'scripts/', 'scenes/', 'ui/', 'data/', 'assets/', 'art_assets/', 'tools/', '.dsh/', 'test_scene/', '.codeartsdoer/', '.gdmcp/', 'addons/')
-$assetPrefix = @('assets/', 'art_assets/')
+$knownPrefix = @('doc/', 'scripts/', 'scenes/', 'ui/', 'data/', 'assets/', 'tools/', '.dsh/', 'test_scene/', '.codeartsdoer/', '.gdmcp/', 'addons/')
+$assetPrefix = @('assets/')
 $totalChecked = 0
 foreach ($full in $pathFiles) {
     $rel = $full.Substring($Root.Length).TrimStart('\', '/') -replace '\\', '/'
@@ -177,7 +177,7 @@ foreach ($full in $pathFiles) {
                 $isAsset = $false
                 foreach ($p in $assetPrefix) { if ($tok.StartsWith($p)) { $isAsset = $true; break } }
                 if ($isAsset) {
-                    Add-Warn ($rel + ':' + ($i + 1) + ' 反引号路径当前不存在：' + $tok + '（assets/、art_assets/ 会被清理/重建，只警告）')
+                    Add-Warn ($rel + ':' + ($i + 1) + ' 反引号路径当前不存在：' + $tok + '（assets/ 会被清理/重建，只警告）')
                 }
                 else {
                     Add-Fail $rel ($i + 1) ('反引号里的项目路径不存在：' + $tok) ('改成实际路径，或把这段从反引号里拿掉（它不是路径）')

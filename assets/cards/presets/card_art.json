@@ -1,0 +1,17 @@
+{
+  "name": "card_art",
+  "_comment": "立绘占位参数。卡列表来自 data/cards/*.json（唯一口径），这里只放排除项和画法参数。",
+  "size": [78, 35],
+  "digit_scale": 2,
+  "digit_margin": 2,
+  "shapes": [2, 3],
+  "shapes_comment": "每张卡画 2~3 块抽象图形，块数由卡 id 的哈希决定，保证可重建",
+  "exclude_files": ["_模板_卡牌名.json", "薄葬（关）.json"],
+  "rarity_colors": {
+    "basic": [153, 153, 153],
+    "common": [204, 204, 204],
+    "rare": [89, 153, 255],
+    "epic": [179, 102, 242],
+    "unique": [217, 64, 64]
+  }
+}

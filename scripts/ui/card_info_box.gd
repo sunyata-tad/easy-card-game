@@ -12,6 +12,8 @@ const TAG_CN := {
 	"Constant": "恒常",
 	"UniqueNoDup": "独一",
 	"Derived": "衍生",
+	"NoClash": "不参与对拼",
+	"NoDice": "不占骰位",
 }
 
 static var _tag_descs: Dictionary = {}

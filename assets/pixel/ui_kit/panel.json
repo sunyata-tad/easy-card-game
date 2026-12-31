@@ -1,0 +1,15 @@
+{
+  "name": "panel",
+  "kind": "panel",
+  "_comment": "面板 170x135 设计像素（=340x270 屏幕）。直角：外 1px INK + 1px GOLD 描边 + 内 1px INK 暗边；标题带 19px FACE + 2px GOLD_D 分隔线；标题左侧 4x4 GOLD_L 装饰方块",
+  "size": [170, 135],
+  "layers": [
+    {"inset": 0, "color": "INK"},
+    {"inset": 1, "color": "GOLD"},
+    {"inset": 2, "color": "INK"},
+    {"inset": 3, "color": "PANEL"}
+  ],
+  "header": {"y": 3, "h": 19, "fill": "FACE"},
+  "header_divider": {"y": 22, "h": 2, "color": "GOLD_D"},
+  "decor": {"x": 7, "y": 8, "w": 4, "h": 4, "color": "GOLD_L"}
+}

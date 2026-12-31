@@ -3,20 +3,20 @@
 [ext_resource type="Script" path="res://scripts/deck_config_scene.gd" id="1_deck"]
 
 [sub_resource type="StyleBoxFlat" id="style_panel"]
-bg_color = Color(0.1, 0.11, 0.15, 1)
+bg_color = Color(0.08, 0.09, 0.13, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.2, 0.2, 0.25, 1)
+border_color = Color(0.24, 0.24, 0.3, 1)
 
 [sub_resource type="StyleBoxFlat" id="style_panel2"]
-bg_color = Color(0.1, 0.11, 0.15, 1)
+bg_color = Color(0.08, 0.09, 0.13, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.2, 0.2, 0.25, 1)
+border_color = Color(0.24, 0.24, 0.3, 1)
 
 [node name="DeckConfigScene" type="Control"]
 layout_mode = 3
@@ -40,38 +40,64 @@ color = Color(0.08, 0.09, 0.12, 1)
 layout_mode = 3
 anchor_right = 1.0
 offset_left = 20.0
-offset_top = 10.0
+offset_top = 8.0
 offset_right = -20.0
-offset_bottom = 50.0
+offset_bottom = 40.0
 grow_horizontal = 2
+theme_override_constants/separation = 10
 
 [node name="BackButton" type="Button" parent="TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(100, 36)
+custom_minimum_size = Vector2(88, 32)
+size_flags_vertical = 4
 text = "← 返回"
 
 [node name="Spacer" type="Control" parent="TopBar"]
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="NameLabel" type="Label" parent="TopBar"]
+layout_mode = 2
+size_flags_vertical = 4
+text = "卡组名"
+
+[node name="NameInput" type="LineEdit" parent="TopBar"]
+layout_mode = 2
+custom_minimum_size = Vector2(240, 32)
+size_flags_vertical = 4
+placeholder_text = "卡组名"
+
+[node name="DeckNameDropdown" type="OptionButton" parent="TopBar"]
+layout_mode = 2
+custom_minimum_size = Vector2(168, 32)
+size_flags_vertical = 4
+
+[node name="NewButton" type="Button" parent="TopBar"]
+layout_mode = 2
+custom_minimum_size = Vector2(88, 32)
+size_flags_vertical = 4
+text = "新建"
+
 [node name="SaveButton" type="Button" parent="TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(100, 36)
-text = "保存卡组"
+custom_minimum_size = Vector2(96, 32)
+size_flags_vertical = 4
+text = "保存"
 
 [node name="DeleteButton" type="Button" parent="TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(100, 36)
-text = "删除卡组"
+custom_minimum_size = Vector2(88, 32)
+size_flags_vertical = 4
+text = "删除"
 
 [node name="MainArea" type="HBoxContainer" parent="."]
 layout_mode = 3
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 78.0
-offset_top = 60.0
+offset_left = 20.0
+offset_top = 44.0
 offset_right = -20.0
-offset_bottom = -40.0
+offset_bottom = -28.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 12
@@ -80,7 +106,7 @@ theme_override_constants/separation = 12
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
-custom_minimum_size = Vector2(388, 548)
+custom_minimum_size = Vector2(420, 0)
 theme_override_styles/panel = SubResource("style_panel")
 
 [node name="LeftVBox" type="VBoxContainer" parent="MainArea/LeftPanel"]
@@ -93,43 +119,46 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 theme_override_constants/separation = 8
 
-[node name="NameRow" type="HBoxContainer" parent="MainArea/LeftPanel/LeftVBox"]
+[node name="DeckHeader" type="HBoxContainer" parent="MainArea/LeftPanel/LeftVBox"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 24)
+theme_override_constants/separation = 8
 
-[node name="NameLabel" type="Label" parent="MainArea/LeftPanel/LeftVBox/NameRow"]
+[node name="DeckCountLabel" type="Label" parent="MainArea/LeftPanel/LeftVBox/DeckHeader"]
 layout_mode = 2
-text = "卡组名:"
+size_flags_vertical = 4
+text = "卡组 0/9"
 
-[node name="NameInput" type="LineEdit" parent="MainArea/LeftPanel/LeftVBox/NameRow"]
+[node name="HeaderSpacer" type="Control" parent="MainArea/LeftPanel/LeftVBox/DeckHeader"]
 layout_mode = 2
 size_flags_horizontal = 3
-placeholder_text = "输入卡组名"
 
-[node name="DeckNameDropdown" type="OptionButton" parent="MainArea/LeftPanel/LeftVBox/NameRow"]
+[node name="DirtyLabel" type="Label" parent="MainArea/LeftPanel/LeftVBox/DeckHeader"]
+visible = false
 layout_mode = 2
-custom_minimum_size = Vector2(150, 30)
-
-[node name="DeckCountLabel" type="Label" parent="MainArea/LeftPanel/LeftVBox"]
-layout_mode = 2
-text = "卡组: 0/9"
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.78, 0.35, 1)
+theme_override_font_sizes/font_size = 12
+text = "● 未保存"
 
 [node name="DeckScroll" type="ScrollContainer" parent="MainArea/LeftPanel/LeftVBox"]
 layout_mode = 2
-size_flags_vertical = 3
 size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
 
 [node name="DeckGrid" type="GridContainer" parent="MainArea/LeftPanel/LeftVBox/DeckScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
-columns = 5
-theme_override_constants/h_separation = 5
-theme_override_constants/v_separation = 5
+columns = 3
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
 
 [node name="RightPanel" type="Panel" parent="MainArea"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-custom_minimum_size = Vector2(613, 548)
+custom_minimum_size = Vector2(640, 0)
 theme_override_styles/panel = SubResource("style_panel2")
 
 [node name="RightVBox" type="VBoxContainer" parent="MainArea/RightPanel"]
@@ -144,47 +173,54 @@ theme_override_constants/separation = 8
 
 [node name="FilterRow" type="HBoxContainer" parent="MainArea/RightPanel/RightVBox"]
 layout_mode = 2
-theme_override_constants/separation = 6
+custom_minimum_size = Vector2(0, 32)
+theme_override_constants/separation = 8
 
 [node name="FilterType" type="OptionButton" parent="MainArea/RightPanel/RightVBox/FilterRow"]
 layout_mode = 2
+custom_minimum_size = Vector2(104, 32)
 item_count = 1
 popup/item_0/text = "全部类型"
 popup/item_0/id = 0
 
 [node name="FilterRarity" type="OptionButton" parent="MainArea/RightPanel/RightVBox/FilterRow"]
 layout_mode = 2
+custom_minimum_size = Vector2(104, 32)
 item_count = 1
 popup/item_0/text = "全部稀有度"
 popup/item_0/id = 0
 
 [node name="FilterTag" type="OptionButton" parent="MainArea/RightPanel/RightVBox/FilterRow"]
 layout_mode = 2
+custom_minimum_size = Vector2(104, 32)
 item_count = 1
 popup/item_0/text = "全部词条"
 popup/item_0/id = 0
 
-[node name="SearchInput" type="LineEdit" parent="MainArea/RightPanel/RightVBox"]
+[node name="SearchInput" type="LineEdit" parent="MainArea/RightPanel/RightVBox/FilterRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 4
 placeholder_text = "搜索卡名或效果..."
 
-[node name="FilterUnlockedOnly" type="CheckBox" parent="MainArea/RightPanel/RightVBox"]
+[node name="FilterUnlockedOnly" type="CheckBox" parent="MainArea/RightPanel/RightVBox/FilterRow"]
 layout_mode = 2
+size_flags_vertical = 4
 text = "只显示已解锁"
 
 [node name="LibScroll" type="ScrollContainer" parent="MainArea/RightPanel/RightVBox"]
 layout_mode = 2
-size_flags_vertical = 3
 size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
 vertical_scroll_mode = 2
 
 [node name="LibraryGrid" type="GridContainer" parent="MainArea/RightPanel/RightVBox/LibScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
-columns = 8
-theme_override_constants/h_separation = 5
-theme_override_constants/v_separation = 5
+columns = 4
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
 
 [node name="StatusLabel" type="Label" parent="."]
 layout_mode = 3
@@ -192,8 +228,8 @@ anchor_right = 1.0
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
-offset_top = -30.0
+offset_top = -26.0
 offset_right = -20.0
-offset_bottom = -6.0
+offset_bottom = -2.0
 grow_horizontal = 2
-theme_override_colors/font_color = Color(0.7, 0.7, 0.7, 1)
+theme_override_colors/font_color = Color(0.75, 0.75, 0.78, 1)

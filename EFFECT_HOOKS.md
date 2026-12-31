@@ -1,3 +1,5 @@
+> ⚠ **状态（2026-12-03）**：钩子名以 `scripts/effects/hook_registry.gd` 为准；本文含已删除的「蓄力」说明，仅作参考。
+
 # 效果调用规范（Effect Hook Spec）
 
 > 更新时间：2026-08-07

@@ -1,0 +1,10 @@
+{
+  "name": "layout",
+  "_comment": "卡面尺寸表，单位 dw（1 dw = 2 屏幕 px）。和 Card.tscn 的实际布局对齐，改布局要同步改这里和 scenes/Card.tscn。",
+  "frame": [80, 105],
+  "art": [78, 35],
+  "text": [78, 62],
+  "gem": [7, 7],
+  "back": [80, 105],
+  "nine_patch": { "left": 5, "top": 9, "right": 5, "bottom": 9 }
+}

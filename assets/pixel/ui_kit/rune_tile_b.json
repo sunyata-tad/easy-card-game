@@ -1,0 +1,47 @@
+{
+  "name": "rune_tile_b",
+  "kind": "rune_tile",
+  "_comment": "候选 B（未采用）：符文链换成 4px 斜杠串 + 1px 小方点，24x8 设计像素，周期 12，同样 2 整周期无缝。只用于 arrow_compare.png 对比",
+  "size": [
+    24,
+    8
+  ],
+  "period": 12,
+  "slash": {
+    "blocks": [
+      [
+        1,
+        5,
+        1,
+        1
+      ],
+      [
+        2,
+        4,
+        1,
+        1
+      ],
+      [
+        3,
+        3,
+        1,
+        1
+      ],
+      [
+        4,
+        2,
+        1,
+        1
+      ]
+    ],
+    "color": "GOLD"
+  },
+  "dot": {
+    "x": 8,
+    "y": 4,
+    "w": 1,
+    "h": 1,
+    "color": "GOLD_L"
+  },
+  "seam_guard": true
+}

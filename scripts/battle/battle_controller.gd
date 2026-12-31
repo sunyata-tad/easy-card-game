@@ -1,5 +1,12 @@
 class_name BattleController
 
+## 本次结算的钩子调用缓冲（HookChain.trigger 往里记；这里负责 begin/end 与取快照）
+const HookCallLogScript := preload("res://scripts/effects/hook_call_log.gd")
+## 单张结算的钩子面板（对拼那套在 ClashShow 里；面板本体同一份）
+const HookLogPanelScript := preload("res://scripts/ui/hook_log_panel.gd")
+## 结算预演（先算后播）：只算不应用，产出面板条目（见该文件头注释）
+const SettlePreviewScript := preload("res://scripts/effects/settle_preview.gd")
+
 var state_machine: StateMachine
 var card_system: CardSystem
 var enemy_system: EnemySystem
@@ -73,6 +80,8 @@ func _on_enemy_blocked(enemy: EnemyUnit, amount: int) -> void:
 		ui_controller.show_block_effect(enemy, amount)
 
 func setup_battle(root_node: Control, initial_deck: Array = [], enemies: Array = []) -> void:
+	# 跨战斗清掉上一次结算的钩子调用记录（本次战斗的每次结算会各自 begin）
+	HookCallLogScript.clear()
 	ui_controller = UIController.new(root_node)
 	ui_controller.battle_controller = self
 	ui_controller.player_manager = player_manager
@@ -81,15 +90,26 @@ func setup_battle(root_node: Control, initial_deck: Array = [], enemies: Array =
 	effect_resolver.card_system = card_system
 	effect_resolver.ui_controller = ui_controller
 	effect_resolver.pending_plays = _pending_plays
+	effect_resolver.battle_controller = self
+	# 时点 battle.start.pre：注入属性之前（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_START_PRE, 0, {"player": player_manager})
 	player_manager.max_hp = GameData.player_max_hp
 	player_manager.current_hp = GameData.player_current_hp
-	player_manager.base_strength = GameData.player_strength
+	# 属性战斗前注入（见 doc/battle-rules.md §8-2 / doc/attributes.md §3.1）
+	player_manager.max_energy = GameData.player_max_energy
+	player_manager.energy = player_manager.max_energy
+	player_manager.energy_regen = GameData.player_energy_regen
+	player_manager.slots = GameData.player_slots
+	player_manager.speed_min = GameData.player_speed_min
+	player_manager.speed_max = GameData.player_speed_max
 
 	# 加载遗物（规则改变来源）并注入战斗上下文
 	_load_player_relics()
+	# 加载被动（= 常驻 buff；玩家默认无被动，见 doc/passives.md §8）
+	_load_player_passives()
 	# 添加敌人：支持 EnemyData（无坐标，自动水平布局）或 Dictionary（带id+x+y坐标）
 	const CENTER_X := 130.0  # (320-60)/2
-	const CENTER_Y := 139.0  # (350-72)/2
+	const CENTER_Y := 90.0  # 脚底 320（带内近处；110 + 90 + 120）
 	const ENEMY_SPACING := 110.0  # 多敌人水平间距（参考精英战斗坐标 75/185）
 	# 预计算无坐标（EnemyData）敌人的水平布局，避免多个敌人重叠在同一位置
 	var no_coord_count := 0
@@ -129,10 +149,29 @@ func _load_player_relics() -> void:
 	player_manager.relic_manager.battle_controller = self
 	player_manager.relic_manager.register_flow_hooks()
 
+## 从 GameData 加载玩家被动：被动 = 常驻 buff（doc/passives.md §8）
+## 遍历 GameData.player_passives → 查 PassiveDatabase → 挂到玩家的 BuffManager；没有被动时什么都不做
+func _load_player_passives() -> void:
+	if GameData == null:
+		return
+	var passive_db = GameData.passive_database
+	if passive_db == null:
+		return
+	# 被动可能声明流程级钩子（抽牌数/牌组耗尽/胜利）：把战斗上下文与流程链交给 BuffManager
+	player_manager.buff_manager.battle_controller = self
+	player_manager.buff_manager.flow_hook_chain = hook_chain
+	for passive_id in GameData.get_passive_ids():
+		var passive = passive_db.get_passive(str(passive_id))
+		if passive == null:
+			push_warning("BattleController: 未知被动 '%s'（data/passives/ 里没有）" % str(passive_id))
+			continue
+		player_manager.buff_manager.apply_buff(passive)
+
 func start_battle() -> void:
 	_update_initial_ui()
 	_init_enemy_card_systems()
 	_on_battle_init()
+	_on_battle_start()
 	state_machine.change_state(StateMachine.BattleState.DRAW_PHASE)
 
 func _init_enemy_card_systems() -> void:
@@ -168,8 +207,12 @@ func _check_battle_end_state() -> bool:
 	if not ctx.should_end:
 		return false
 	if ctx.result == "victory":
+		# 时点 battle.victory.pre：判定之前（§6.1）
+		HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_VICTORY_PRE, 0, {"reason": ctx.reason})
 		state_machine.change_state(StateMachine.BattleState.VICTORY)
 	elif ctx.result == "defeat":
+		# 时点 battle.defeat.pre：判定之前（§6.1）
+		HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_DEFEAT_PRE, 0, {"reason": ctx.reason})
 		state_machine.change_state(StateMachine.BattleState.DEFEAT)
 	return true
 
@@ -189,36 +232,70 @@ func _on_battle_init() -> void:
 	is_first_turn = true
 	is_discard_phase = false
 
+## 战斗开始：只发生一次，在回合循环之外 —— 钩子点 + 双方起手抽牌 + 固有牌入手
+func _on_battle_start() -> void:
+	# 时点 battle.start.main：抽初始手牌、遗物生效（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_START_MAIN, 0, {})
+	hook_chain.trigger(HookRegistry.HOOK_BATTLE_START, 0, {})
+	# 玩家：固有牌先入手（不占起手抽牌数），再抽起手
+	_pull_innate_to_hand()
+	var player_draw = int(hook_chain.trigger(HookRegistry.HOOK_ON_DRAW_COUNT, rules.initial_draw_count, {"hand_size": card_system.hand.size(), "max_hand_size": card_system.max_hand_size}))
+	card_system.draw_cards(player_draw)
+	# 敌人：每个敌人各抽一份起手（与玩家对称；之后每回合只抽 turn_draw_count）
+	for enemy_idx in enemy_system.enemies.size():
+		var enemy = enemy_system.enemies[enemy_idx]
+		if enemy.is_dead:
+			continue
+		var enemy_cs = _enemy_card_systems.get(enemy_idx)
+		if enemy_cs == null:
+			enemy_cs = CardSystem.new()
+			enemy_cs.initialize_deck(_get_enemy_deck(enemy))
+			_enemy_card_systems[enemy_idx] = enemy_cs
+		enemy_cs.draw_cards(rules.initial_draw_count)
+	# 时点 battle.start.post：起手已发完，即将进入第一次回合开始（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_START_POST, 0, {})
+
+## 固有牌（Innate）：开局从抽牌堆抓进手牌，不占起手抽牌数
+func _pull_innate_to_hand() -> void:
+	var innate_cards: Array = []
+	for i in range(card_system.draw_pile.size() - 1, -1, -1):
+		if card_system.draw_pile[i].has_tag("Innate"):
+			innate_cards.append(card_system.draw_pile.pop_at(i))
+	for card in innate_cards:
+		card_system.hand.append(card)
+		card_system.card_drawn.emit(card)
+	if innate_cards.size() > 0:
+		card_system.hand_changed.emit(card_system.hand)
+
 func _on_draw_phase() -> void:
 	player_manager.reset_block()
 	enemy_system.reset_all_block()
+	# 时点 round.start.pre：回能量之前（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ROUND_START_PRE, 0, {"first_turn": is_first_turn})
 	if not is_first_turn:
 		player_manager.regen_energy()
 		# 敌人也恢复能量
 		for enemy in enemy_system.get_alive_enemies():
 			enemy.regen_energy()
+	# 时点 round.start.main：回能量 + 结算下回合队列（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ROUND_START_MAIN, 0, {})
+	# 回合开始：回能量之后、抽牌之前，统一结算"下回合结算队列"（退款 / 下回合 +N 能量 / 下回合 buff）
+	_settle_next_turn_queue()
 	# on_turn_start buff tick（再生等）：能量恢复后、抽牌前触发
 	_tick_buffs_on_turn_start(player_manager)
 	for enemy in enemy_system.get_alive_enemies():
 		_tick_buffs_on_turn_start(enemy)
-	effect_resolver.clear_all_temp_hooks(player_manager)
-	var draw_count = rules.initial_draw_count if is_first_turn else rules.turn_draw_count
+	# 每回合开始固定抽 turn_draw_count：起手 5 已由 _on_battle_start() 发过，
+	# 回合开始照常抽，所以首回合手牌是 initial_draw_count + turn_draw_count（5+1=6）
+	var draw_count = rules.turn_draw_count
 	# 流程钩子：抽牌数可被遗物/buff 修正（终末轮回觉醒后抽到满手注入点）
 	draw_count = int(hook_chain.trigger(HookRegistry.HOOK_ON_DRAW_COUNT, draw_count, {"hand_size": card_system.hand.size(), "max_hand_size": card_system.max_hand_size}))
-	# Innate 标签：第一回合优先将 Innate 牌从牌库抽到手牌（不占用抽牌数）
-	if is_first_turn:
-		var innate_cards: Array = []
-		for i in range(card_system.draw_pile.size() - 1, -1, -1):
-			if card_system.draw_pile[i].has_tag("Innate"):
-				innate_cards.append(card_system.draw_pile.pop_at(i))
-		for card in innate_cards:
-			card_system.hand.append(card)
-			card_system.card_drawn.emit(card)
-		if innate_cards.size() > 0:
-			card_system.hand_changed.emit(card_system.hand)
+	# is_first_turn 现在只剩"首回合不回能量"一个用途
 	is_first_turn = false
 	# 每回合开始必定抽 1 张（游戏王模式）；新流程不弃牌，手牌跨回合保留
 	card_system.draw_cards(draw_count)
+	# 时点 round.start.post：回能量之后、行动规划之前（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ROUND_START_POST, 0, {})
 	turn_changed.emit(true)
 	# 清除上回合的敌人意图显示
 	if ui_controller:
@@ -270,9 +347,9 @@ func _on_enemy_select_phase() -> void:
 			enemy_cs = CardSystem.new()
 			enemy_cs.initialize_deck(_get_enemy_deck(enemy))
 			_enemy_card_systems[enemy_idx] = enemy_cs
-		# 敌人抽牌与玩家对称：手牌跨回合保留，首回合抽 initial_draw_count，后续每回合抽 turn_draw_count
-		# 不再每回合整手重抽，使"断续航"（没牌/没能量=不出牌）对敌人成立
-		var enemy_draw_count = rules.initial_draw_count if is_first_turn else rules.turn_draw_count
+		# 敌人抽牌与玩家对称：起手已在 _on_battle_start() 抽过，这里每回合固定抽 turn_draw_count
+		# 手牌跨回合保留，使"断续航"（没牌/没能量=不出牌）对敌人成立
+		var enemy_draw_count = rules.turn_draw_count
 		enemy_cs.draw_cards(enemy_draw_count)
 		var ai = EnemyAI.create_for(enemy.data)
 		var plays = ai.decide_plays(enemy, enemy_idx, enemy_cs, player_manager, enemy_system.enemies)
@@ -329,6 +406,8 @@ func _update_new_flow_hud() -> void:
 
 ## B4: 玩家确认出牌——收集玩家槽位出牌，进入结算
 func confirm_player_plays(slot_plays: Array = []) -> void:
+	# 时点 act.start.pre：点"开始"之后、扣能量之前（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ACT_START_PRE, 0, {"slot_plays": slot_plays.size()})
 	# 未显式传入时从骰子UI获取装载的卡牌
 	if slot_plays.is_empty() and ui_controller:
 		slot_plays = ui_controller.get_loaded_plays()
@@ -353,7 +432,11 @@ func confirm_player_plays(slot_plays: Array = []) -> void:
 	# 隐藏骰子栏（保留卡牌节点供结算动画复用）
 	if ui_controller:
 		ui_controller.hide_dice_bar_ui()
+	# 时点 act.start.main：扣能量、锁定出牌（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ACT_START_MAIN, 0, {"pending_plays": _pending_plays.size()})
 	state_machine.change_state(StateMachine.BattleState.RESOLVING)
+	# 时点 act.start.post：进入结算排序（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ACT_START_POST, 0, {})
 	await _resolve_all_plays()
 	# 结算后释放骰子卡牌节点
 	if ui_controller:
@@ -361,9 +444,11 @@ func confirm_player_plays(slot_plays: Array = []) -> void:
 	if not _check_battle_end_state():
 		state_machine.change_state(StateMachine.BattleState.TURN_END)
 
-## B4: 获取敌人卡组（basic卡组或自定义）
-func _get_enemy_deck(_enemy: EnemyUnit) -> Array:
+## B4: 获取敌人卡组：优先读 enemy.data.deck 数组（专属卡组），缺省/空 → 回退默认卡组
+func _get_enemy_deck(enemy: EnemyUnit) -> Array:
 	var db = GameData.card_database
+	if enemy != null and enemy.data != null and enemy.data.deck is Array and not enemy.data.deck.is_empty():
+		return db.create_deck(enemy.data.deck)
 	return db.create_deck([
 		{"card_id": "斩击", "count": 2},
 		{"card_id": "格挡", "count": 2},
@@ -385,9 +470,94 @@ func _resolve_end_turn() -> void:
 	state_machine.change_state(StateMachine.BattleState.DRAW_PHASE)
 
 
+## ========== 下回合结算队列（§4.3 / §8-7 / §8-9） ==========
+## 本回合产生、但要下回合才生效的东西一律进这里。条目只有两种类型：
+##   {"unit": <PlayerManager|EnemyUnit>, "kind": "energy", "amount": int}
+##   {"unit": <PlayerManager|EnemyUnit>, "kind": "buff", "buff_id": String, "stacks": int, "duration": int}
+## 结算时机：回合开始、回能量之后、抽牌之前（_on_draw_phase → _settle_next_turn_queue()）；
+## 按入队顺序结算，结算完清空。
+var _next_turn_queue: Array = []
+
+## 入队：该单位下回合回合开始时 +amount 能量
+func queue_next_turn_energy(unit, amount: int) -> void:
+	if unit == null or amount <= 0:
+		return
+	_next_turn_queue.append({"unit": unit, "kind": "energy", "amount": amount})
+
+## 入队：该单位下回合回合开始时获得 buff（"下回合迅捷"这类走这个口）
+func queue_next_turn_buff(unit, buff_id: String, stacks: int = 1, duration: int = 1) -> void:
+	if unit == null or buff_id.is_empty():
+		return
+	_next_turn_queue.append({"unit": unit, "kind": "buff", "buff_id": buff_id, "stacks": stacks, "duration": duration})
+
+## 只读：该单位下回合有多少点能量待结算（UI 读取用；本批只出接口，不画界面）
+func get_pending_next_turn_energy(unit) -> int:
+	var total := 0
+	for entry in _next_turn_queue:
+		if entry.get("unit") == unit and str(entry.get("kind", "")) == "energy":
+			total += int(entry.get("amount", 0))
+	return total
+
+## 只读：该单位下回合会生效的 buff 列表（UI 画半透明"排队中"标记用）
+## 返回 [{buff_id, stacks, duration}, ...]，按入队顺序
+func get_pending_next_turn_buffs(unit) -> Array:
+	var pending: Array = []
+	for entry in _next_turn_queue:
+		if entry.get("unit") == unit and str(entry.get("kind", "")) == "buff":
+			pending.append({
+				"buff_id": str(entry.get("buff_id", "")),
+				"stacks": int(entry.get("stacks", 1)),
+				"duration": int(entry.get("duration", 1)),
+			})
+	return pending
+
+## 回合开始统一结算：先快照再清空，按入队顺序逐条生效
+## （结算过程中新入队的条目留在队列里，等再下个回合，不会被本轮吃掉）
+func _settle_next_turn_queue() -> void:
+	if _next_turn_queue.is_empty():
+		return
+	var pending := _next_turn_queue.duplicate()
+	_next_turn_queue.clear()
+	for entry in pending:
+		var unit = entry.get("unit")
+		if unit == null or bool(unit.get("is_dead")):
+			continue
+		match str(entry.get("kind", "")):
+			"energy":
+				unit.restore_energy(int(entry.get("amount", 0)))
+			"buff":
+				_apply_pending_buff(unit, str(entry.get("buff_id", "")), int(entry.get("stacks", 1)), int(entry.get("duration", 1)))
+
+## 施加队列里的 buff：配置仍从 EffectResolver 的 buff 工厂取（唯一配置来源），只覆盖持续时间
+func _apply_pending_buff(unit, buff_id: String, stacks: int, duration: int) -> void:
+	if effect_resolver == null or buff_id.is_empty():
+		return
+	var buff: BuffData = effect_resolver._create_buff_from_id(buff_id, stacks)
+	if buff == null:
+		return
+	if duration > 0:
+		buff.duration = duration
+	if unit.has_method("apply_buff"):
+		unit.apply_buff(buff)
+
+## 跳过退款：牌没打出去（来源或目标已死）→ 玩家侧费用进下回合队列；敌人不退（见 §8-9）
+func _refund_skipped_play(play: Dictionary) -> void:
+	var source = play.get("source")
+	if not (source is PlayerManager):
+		return
+	if source.is_dead:
+		return
+	var card = play.get("card")
+	if card == null:
+		return
+	queue_next_turn_energy(source, int(card.cost))
+
+
 ## ========== 弃牌攻击（主动攻击） ==========
 
 func _on_victory() -> void:
+	# 时点 battle.victory.main：胜利结算（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_VICTORY_MAIN, 1, {})
 	# 流程钩子：战斗胜利时可被遗物/buff 修正（终末轮回觉醒后生命设为上限50%注入点）
 	var victory_ctx: Dictionary = {}
 	hook_chain.trigger(HookRegistry.HOOK_ON_BATTLE_VICTORY, 0, victory_ctx)
@@ -396,19 +566,42 @@ func _on_victory() -> void:
 		player_manager.current_hp = int(round(player_manager.max_hp * ratio))
 		player_manager.hp_changed.emit(player_manager.current_hp, player_manager.max_hp)
 	sync_player_stats_to_gamedata()
+	# 壳子：战斗胜利结算（固定经验 + 按 drops.json 掉落）——数据层在 GameData，见 doc/items-and-progression.md §4
+	_grant_shell_victory_rewards()
+	# 时点 battle.victory.post：之后（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_VICTORY_POST, 1, {"victory": true})
 	battle_ended.emit(true)
 
+## 壳子：战斗胜利结算（固定经验 + 按 drops.json 掉落）——数据层在 GameData，见 doc/items-and-progression.md §4
+## 真实规则（掉什么、掉多少）等内容阶段再定，这里只用固定值
+func _grant_shell_victory_rewards() -> void:
+	if GameData == null:
+		return
+	var enemy_ids: Array = []
+	for enemy in enemy_system.get_all_enemies():
+		if enemy.data and not str(enemy.data.id).is_empty():
+			enemy_ids.append(str(enemy.data.id))
+	var gained: Dictionary = GameData.grant_victory_rewards(enemy_ids)
+	print("[REWARD] victory exp=%d items=%s" % [int(gained.get("exp", 0)), str(gained.get("items", []))])
+
 func _on_defeat() -> void:
+	# 时点 battle.defeat.main：失败结算（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_DEFEAT_MAIN, 1, {})
 	sync_player_stats_to_gamedata()
+	# 时点 battle.defeat.post：之后（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_BATTLE_DEFEAT_POST, 1, {"victory": false})
 	battle_ended.emit(false)
 
 func sync_player_stats_to_gamedata() -> void:
 	if GameData:
 		GameData.player_current_hp = player_manager.current_hp
 		GameData.player_max_hp = player_manager.max_hp
-		GameData.player_strength = player_manager.base_strength
 
 func _process_turn_end_effects() -> void:
+	# 时点 round.end.pre：回合结束 buff 之前（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ROUND_END_PRE, 0, {})
+	# 时点 round.end.main：回合结束 buff（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ROUND_END_MAIN, 0, {})
 	_tick_buffs_on_turn_end(player_manager)
 	for enemy in enemy_system.get_alive_enemies():
 		_tick_buffs_on_turn_end(enemy)
@@ -419,6 +612,10 @@ func _process_turn_end_effects() -> void:
 	for enemy in enemy_system.get_alive_enemies():
 		enemy.buff_manager.decrease_durations()
 		enemy.buff_manager.remove_at_turn_end()
+	# 时点 round.end.post：清临时钩子（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_ROUND_END_POST, 0, {})
+	# 临时钩子（temp_damage_boost 等）在回合结束的**最后一步**清，回合开始不清
+	effect_resolver.clear_all_temp_hooks(player_manager)
 
 func _tick_buffs_on_turn_end(target) -> void:
 	if target.has_method("get") and target.get("buff_manager"):
@@ -436,10 +633,11 @@ func _apply_tick_effect(target, effect: Dictionary) -> void:
 	var stacks = effect.get("stacks", 1)
 	match effect_type:
 		"damage":
+			# tick 伤害（中毒等）没有单位来源：source = null，ctx.source_kind = "none"
 			if target is PlayerManager:
-				target.take_damage(value * stacks)
+				target.take_damage(value * stacks, null)
 			elif target is EnemyUnit:
-				target.take_damage(value * stacks)
+				target.take_damage(value * stacks, false, false, null)
 		"heal":
 			if target is PlayerManager:
 				target.heal(value * stacks)
@@ -459,7 +657,11 @@ func _on_deck_count_changed(draw_count: int, discard_count: int) -> void:
 	ui_controller.update_deck_info(draw_count, discard_count)
 
 func _on_enemy_died(_enemy: EnemyUnit) -> void:
+	# 时点 death.main：死亡（§6.1；death.pre 的"判定之前可阻止"仍由 take_damage 里的 HOOK_ON_BEFORE_DEATH 承载）
+	HookRegistry.trigger_timing(_unit_chain(_enemy), HookRegistry.TIMING_DEATH_MAIN, 1, {"unit": _enemy})
 	ui_controller.update_enemy_display(enemy_system.get_alive_enemies())
+	# 时点 death.post：死亡之后（§6.1）
+	HookRegistry.trigger_timing(_unit_chain(_enemy), HookRegistry.TIMING_DEATH_POST, 1, {"unit": _enemy})
 
 func _on_enemy_damaged(enemy: EnemyUnit, amount: int) -> void:
 	ui_controller.update_single_enemy(enemy)
@@ -497,8 +699,12 @@ func _on_player_block_changed(_amount: int) -> void:
 	_update_player_ui()
 
 func _on_player_died() -> void:
+	# 时点 death.main：死亡（§6.1）
+	HookRegistry.trigger_timing(_unit_chain(player_manager), HookRegistry.TIMING_DEATH_MAIN, 1, {"unit": player_manager})
 	if state_machine.is_battle_active():
 		state_machine.change_state(StateMachine.BattleState.DEFEAT)
+	# 时点 death.post：死亡之后（§6.1）
+	HookRegistry.trigger_timing(_unit_chain(player_manager), HookRegistry.TIMING_DEATH_POST, 1, {"unit": player_manager})
 
 
 func _update_player_ui() -> void:
@@ -579,6 +785,9 @@ func request_select_target(enemy_idx: int, slot_idx: int) -> Dictionary:
 func request_play_card(card: CardData, dice_index: int = -1, card_node = null) -> Dictionary:
 	if card == null:
 		return {"ok": false, "code": "not_found"}
+	# 不占骰位的卡（NoDice）：直接从手牌打出、立即结算，不装骰子
+	if card.is_no_dice():
+		return request_play_free_card(card)
 	if ui_controller == null:
 		return {"ok": false, "code": "wrong_state"}
 	if dice_index >= 0 and int(ui_controller.get("_active_dice_index")) != dice_index:
@@ -597,6 +806,52 @@ func request_play_card(card: CardData, dice_index: int = -1, card_node = null) -
 		return {"ok": false, "code": "disabled"}
 	_update_new_flow_hud()
 	return {"ok": true, "code": "ok"}
+
+## 不占骰位的卡（NoDice，§9）：PLAYER_SELECT 直接从手牌打出。
+## 不选骰子、不占槽、不参与速度排序与对拼；扣能量后按卡面顺序立即结算，然后洗回牌堆。
+## 返回同步结果；效果结算里若出现 pending（选牌之类）由 _perform_free_card 的协程等它完成。
+func request_play_free_card(card: CardData) -> Dictionary:
+	if state_machine == null or not state_machine.is_player_select():
+		return {"ok": false, "code": "wrong_state"}
+	if card == null or not card.is_no_dice():
+		return {"ok": false, "code": "not_found"}
+	if not card_system.get_hand().has(card):
+		return {"ok": false, "code": "not_found"}
+	if not card.can_play(player_manager):
+		return {"ok": false, "code": "disabled"}
+	if player_manager.energy < card.cost:
+		return {"ok": false, "code": "disabled"}
+	player_manager.spend_energy(card.cost)
+	# 先从手牌移除（防止结算中途被再次打出 / 被自己的搜索效果抽到），结算完再洗回
+	card_system.remove_from_hand_only(card)
+	_perform_free_card(card)
+	if ui_controller:
+		ui_controller.update_hand_display(card_system.get_hand())
+	_update_player_ui()
+	_update_new_flow_hud()
+	return {"ok": true, "code": "ok"}
+
+## 自由出牌的实际结算：时点 → 效果 → 回收。同步部分立刻生效（"打出即触发"）。
+func _perform_free_card(card: CardData) -> void:
+	var source = player_manager
+	HookRegistry.trigger_timing(_unit_chain(source), HookRegistry.TIMING_PLAY_PRE, 0, {"card": card, "slot_index": -1})
+	effect_resolver.set_current_timing(HookRegistry.TIMING_PLAY_MAIN)
+	HookRegistry.trigger_timing(_unit_chain(source), HookRegistry.TIMING_PLAY_MAIN, 0, {"card": card})
+	# 不占骰位的卡没有"选目标"这一步：target = 自己，效果作用在自己身上。
+	# 自伤 / 自增益都是正常设计（卡面写清楚"对自己造成 X"即可），不是需要拦截的异常。
+	var results = effect_resolver.resolve_effects(card.effects, source, source)
+	for r in results:
+		if r is Dictionary and r.get("pending", false):
+			await effect_resolver.pending_effect_completed
+			break
+	effect_resolver.set_current_timing(HookRegistry.TIMING_EFFECT_MAIN)
+	HookRegistry.trigger_timing(_unit_chain(source), HookRegistry.TIMING_PLAY_POST, 0, {"card": card})
+	card_system.recycle_played_card(card, source)
+	if ui_controller:
+		ui_controller.update_hand_display(card_system.get_hand())
+	_update_player_ui()
+	_update_new_flow_hud()
+
 
 ## 相位自动分派：TURN_PREPARE → 回合准备；PLAYER_SELECT → 结算
 func request_end_turn() -> Dictionary:
@@ -625,18 +880,19 @@ func get_tree():
 var _pending_plays: Array = []
 
 
-## 玩家槽位速度（回合开始掷骰分配）
+## 玩家槽位速度（回合准备按下时掷骰分配）
 var _player_slot_speeds: Array = []
 ## 敌人槽位速度：{enemy_index: [speed_per_slot]}
 var _enemy_slot_speeds: Dictionary = {}
 ## 敌人卡组CardSystem：{enemy_index: CardSystem}
 var _enemy_card_systems: Dictionary = {}
 
-## 回合开始时为所有槽位掷速度骰
+## 回合开始时为所有槽位掷速度（区间内均匀取整数，再叠"迅捷"层数）
 func _roll_all_speeds() -> void:
 	_player_slot_speeds.clear()
 	for i in player_manager.slots:
-		_player_slot_speeds.append(BattleRules.roll_speed(player_manager.speed))
+		var base := BattleRules.roll_speed(player_manager.speed_min, player_manager.speed_max)
+		_player_slot_speeds.append(_apply_swift_speed(base, player_manager))
 	_enemy_slot_speeds.clear()
 	for enemy_idx in enemy_system.enemies.size():
 		var enemy = enemy_system.enemies[enemy_idx]
@@ -644,8 +900,20 @@ func _roll_all_speeds() -> void:
 			continue
 		var speeds: Array = []
 		for i in enemy.slots:
-			speeds.append(BattleRules.roll_speed(enemy.speed))
+			var base := BattleRules.roll_speed(enemy.speed_min, enemy.speed_max)
+			speeds.append(_apply_swift_speed(base, enemy))
 		_enemy_slot_speeds[enemy_idx] = speeds
+
+## 给掷出来的速度叠"迅捷"层数（无限速度不参与加成；有限值仍夹在 1..SPEED_CAP）
+func _apply_swift_speed(base_speed: int, unit) -> int:
+	if BattleRules.speed_is_infinite(base_speed):
+		return base_speed
+	if unit == null or unit.buff_manager == null:
+		return base_speed
+	var swift = unit.buff_manager.get_buff_by_id("swift")
+	if swift == null or swift.stacks <= 0:
+		return base_speed
+	return mini(base_speed + swift.stacks, BattleRules.SPEED_CAP)
 
 ## 添加一个槽位出牌到待结算列表
 func _add_pending_play(card: CardData, source, target, speed: int, is_player: bool, slot_index: int, enemy_index: int = 0, target_dice = null) -> void:
@@ -660,10 +928,13 @@ func _add_pending_play(card: CardData, source, target, speed: int, is_player: bo
 		"enemy_index": enemy_index,
 	})
 
-## 速度排序结算：对拼抵消 + 未连线按速度↓排序依次执行
+## 会产生伤害的效果类型（拼点参与门槛 / 其余效果过滤共用同一份，见 §5.1）
+const DAMAGE_EFFECT_TYPES: Array = ["damage", "damage_if_debuff", "damage_if_kill_max_hp", "damage_and_stun_intent", "contract"]
+
+## 速度排序结算：拼点抵消 + 未连线按速度↓依次执行（§5.3）
 func _resolve_all_plays() -> void:
-	# 1. 检测对拼对（双向连线）和未连线的play
-	var clash_pairs: Array = []  # [[play_a, play_b], ...]
+	# 1. 检测拼点对（双向连线，且双方都参与）
+	var clash_pairs: Array = []  # [{plays: [play_a, play_b], kind: "clash"|"defense"}]
 	var unlinked: Array = []
 	var used: Dictionary = {}
 	for i in _pending_plays.size():
@@ -679,10 +950,7 @@ func _resolve_all_plays() -> void:
 			if used.has(j):
 				continue
 			if _is_clash_pair(play_a, _pending_plays[j]):
-				# 双方都无伤害不进入对拼流程，各自按速度单独结算
-				if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(_pending_plays[j].card) == 0:
-					continue
-				clash_pairs.append([play_a, _pending_plays[j]])
+				clash_pairs.append({"plays": [play_a, _pending_plays[j]], "kind": "clash"})
 				used[i] = true
 				used[j] = true
 				found_pair = true
@@ -690,7 +958,78 @@ func _resolve_all_plays() -> void:
 		if not found_pair:
 			unlinked.append(play_a)
 			used[i] = true
-	# 1.5 检测单向拦截对（高速方指向低速方，强制对拼）
+	# 1.2 防御对（§5.1）：攻击指向的骰子上是一张**非攻击卡**（不向敌人发起攻击）→ **不论速度都配对**。
+	# 结算按对拼走：护甲先结算（防御牌伤害 0），攻击方打出全额差值并先被护甲吸收。
+	var defense_used: Dictionary = {}
+	for i in unlinked.size():
+		var atk = unlinked[i]
+		if atk.target_dice == null or defense_used.has(i):
+			continue
+		for j in unlinked.size():
+			if j == i or defense_used.has(j):
+				continue
+			var def = unlinked[j]
+			if def.target_dice != null:
+				continue
+			if bool(def.is_player) == bool(atk.is_player):
+				continue
+			if not _is_defense_card(def.card):
+				continue
+			if not _same_dice(atk.target_dice, def):
+				continue
+			clash_pairs.append({"plays": [atk, def], "kind": "defense"})
+			defense_used[i] = true
+			defense_used[j] = true
+			print("[CLASH] defense pair: %s → %s" % [atk.card.name, def.card.name])
+			break
+	unlinked = _drop_used(unlinked, defense_used)
+	# 1.3 掩护（拉怪，§5.1）：非攻击卡速度更高时，把一张低速攻击的目标改到自己骰子，组成防御对。
+	# 不额外识别"防御卡/增益卡"——只要没有目标且更快就能掩护；每张牌最多掩护一条，每条攻击最多被掩护一次。
+	var guard_used: Dictionary = {}
+	var pulled_used: Dictionary = {}
+	var attack_idxs: Array = []
+	for i in unlinked.size():
+		if unlinked[i].target_dice != null:
+			attack_idxs.append(i)
+	attack_idxs.sort_custom(func(x, y): return int(unlinked[x].speed) > int(unlinked[y].speed))
+	for ai in attack_idxs:
+		var atk = unlinked[ai]
+		if not _play_participates(atk):
+			continue
+		var best_j := -1
+		var best_speed := -1
+		for j in unlinked.size():
+			if j == ai or guard_used.has(j) or pulled_used.has(j):
+				continue
+			var g = unlinked[j]
+			if g.target_dice != null or bool(g.is_player) == bool(atk.is_player):
+				continue
+			# 只有"声明为 self（不指向任何骰子）"的牌能掩护；不看效果类型，也不把无目标的攻击当掩护
+			if not _is_defense_card(g.card):
+				continue
+			if not _play_participates(g):
+				continue
+			if int(g.speed) <= int(atk.speed):
+				continue
+			if int(g.speed) > best_speed:
+				best_speed = int(g.speed)
+				best_j = j
+		if best_j < 0:
+			continue
+		var guard = unlinked[best_j]
+		atk.target = guard.source
+		atk.target_dice = _dice_ref_of(guard)
+		clash_pairs.append({"plays": [atk, guard], "kind": "defense"})
+		guard_used[best_j] = true
+		pulled_used[ai] = true
+		print("[CLASH] guard: %s(spd=%d) pulls %s(spd=%d)" % [guard.card.name, guard.speed, atk.card.name, atk.speed])
+	var after_guard: Array = []
+	for i in unlinked.size():
+		if guard_used.has(i) or pulled_used.has(i):
+			continue
+		after_guard.append(unlinked[i])
+	unlinked = after_guard
+	# 1.5 检测单向拦截对（高速方指向低速方，强制拼点；双方都必须参与）
 	var intercept_used: Dictionary = {}
 	var new_unlinked: Array = []
 	for i in unlinked.size():
@@ -704,25 +1043,20 @@ func _resolve_all_plays() -> void:
 					continue
 				var play_b = unlinked[j]
 				if _is_intercept_pair(play_a, play_b):
-					# 双方都无伤害不拦截（无抵消意义）
-					if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(play_b.card) == 0:
-						continue
-					# self类型卡牌保持原target（自己），不改为拦截方
-					if play_b.card.target_type != "self":
+					# 非攻击卡保持原 target（打给自己），不改为拦截方
+					if not _is_defense_card(play_b.card):
 						play_b.target = play_a.source
-					clash_pairs.append([play_a, play_b])
+					clash_pairs.append({"plays": [play_a, play_b], "kind": "clash"})
 					intercept_used[i] = true
 					intercept_used[j] = true
 					found_intercept = true
 					print("[CLASH] intercept: %s(spd=%d) intercepts %s(spd=%d)" % [play_a.card.name, play_a.speed, play_b.card.name, play_b.speed])
 					break
 				elif _is_intercept_pair(play_b, play_a):
-					if _extract_damage_value(play_a.card) == 0 and _extract_damage_value(play_b.card) == 0:
-						continue
-					# self类型卡牌保持原target（自己），不改为拦截方
-					if play_a.card.target_type != "self":
+					# 非攻击卡保持原 target（打给自己），不改为拦截方
+					if not _is_defense_card(play_a.card):
 						play_a.target = play_b.source
-					clash_pairs.append([play_b, play_a])
+					clash_pairs.append({"plays": [play_b, play_a], "kind": "clash"})
 					intercept_used[i] = true
 					intercept_used[j] = true
 					found_intercept = true
@@ -734,21 +1068,41 @@ func _resolve_all_plays() -> void:
 	unlinked = new_unlinked
 	print("[CLASH] clash_pairs=%d unlinked=%d total_plays=%d" % [clash_pairs.size(), unlinked.size(), _pending_plays.size()])
 	for pair in clash_pairs:
-		var pa = pair[0]
-		var pb = pair[1]
-		print("[CLASH] pair: %s(dmg=%d,spd=%d,is_player=%d) vs %s(dmg=%d,spd=%d,is_player=%d)" % [pa.card.name, _extract_damage_value(pa.card), pa.speed, int(pa.is_player), pb.card.name, _extract_damage_value(pb.card), pb.speed, int(pb.is_player)])
+		var pa = pair["plays"][0]
+		var pb = pair["plays"][1]
+		print("[CLASH] pair(%s): %s(dmg=%d,spd=%d,is_player=%d) vs %s(dmg=%d,spd=%d,is_player=%d)" % [pair["kind"], pa.card.name, _print_damage_hint(pa), pa.speed, int(pa.is_player), pb.card.name, _print_damage_hint(pb), pb.speed, int(pb.is_player)])
 	for play in unlinked:
-		print("[CLASH] unlinked: %s(dmg=%d,spd=%d,is_player=%d target_dice=%s)" % [play.card.name, _extract_damage_value(play.card), play.speed, int(play.is_player), str(play.target_dice)])
-	# 2. 构建执行列表（对拼对+未连线），按最高速度↓排序
-	# 无伤害unlinked卡牌（block/heal等防御效果）优先执行（sort_speed=999），确保在伤害结算前生效
+		print("[CLASH] unlinked: %s(dmg=%d,spd=%d,is_player=%d target_dice=%s)" % [play.card.name, _print_damage_hint(play), play.speed, int(play.is_player), str(play.target_dice)])
+	# 2. 构建执行列表（§5.3）：拼点组按双方较高速度排，单张按自己速度排；
+	#    同速时玩家优先；同一角色同速骰子序号小的先。拼点组记住"谁先"（= 组内高速方，同速为玩家）
 	var exec_list: Array = []
 	for pair in clash_pairs:
-		exec_list.append({"type": "clash", "plays": pair, "sort_speed": max(pair[0].speed, pair[1].speed)})
+		var a: Dictionary = pair["plays"][0]
+		var b: Dictionary = pair["plays"][1]
+		var kind: String = str(pair["kind"])
+		var order: Array
+		if kind == "defense":
+			# 防御对：先完整结算非攻击卡，再让攻击卡做一次单方面攻击；不比较差值
+			order = [b, a]
+		else:
+			order = _order_clash_plays(a, b)
+		var lead: Dictionary = order[0]
+		exec_list.append({
+			"type": kind,
+			"plays": order,
+			"sort_speed": maxi(int(a.speed), int(b.speed)),
+			"is_player": bool(lead.is_player),
+			"slot_index": int(lead.slot_index),
+		})
 	for play in unlinked:
-		var dmg = _extract_damage_value(play.card)
-		var sp = 999 if dmg == 0 else play.speed
-		exec_list.append({"type": "single", "plays": [play], "sort_speed": sp})
-	exec_list.sort_custom(func(a, b): return a.sort_speed > b.sort_speed)
+		exec_list.append({
+			"type": "single",
+			"plays": [play],
+			"sort_speed": int(play.speed),
+			"is_player": bool(play.is_player),
+			"slot_index": int(play.slot_index),
+		})
+	exec_list.sort_custom(_exec_sort_before)
 	# 3. 依次执行
 	var battle_ended := false
 	for item in exec_list:
@@ -768,8 +1122,14 @@ func _resolve_all_plays() -> void:
 		if should_resolve:
 			if item.type == "clash":
 				await _resolve_clash_pair(plays[0], plays[1])
+			elif item.type == "defense":
+				await _resolve_defense_pair(plays[0], plays[1])
 			else:
 				await _resolve_single_play(plays[0])
+		else:
+			# 来源或目标已死 → 这张牌没打出去：玩家侧费用退款进下回合队列（§8-9）
+			for play in plays:
+				_refund_skipped_play(play)
 		# 回收卡牌
 		for play in plays:
 			_recycle_play_card(play)
@@ -779,9 +1139,52 @@ func _resolve_all_plays() -> void:
 	_pending_plays.clear()
 
 
-## 判断两个play是否双向连线（对拼对）
+## 参与拼点的门槛（§5.1，2026-12-06 改）：**默认所有卡都参与**；
+## 只有数据里声明 NoClash 的卡（如薄葬）不参与 —— 不再按"有没有伤害/护甲"猜。
+func _play_participates(play: Dictionary) -> bool:
+	var card = play.get("card")
+	if card == null:
+		return false
+	return not card.is_no_clash()
+
+## 纯防御卡：数据声明 `effect_kind == "defense"`（只有护甲、不发起攻击）。
+## 引擎用它决定"防御对"（先打出防御卡、再单方面结算攻击）；**不显示在卡面**。
+func _is_defense_card(card) -> bool:
+	return card != null and card.is_defense_card()
+
+
+## 一张 play 所在骰子的引用（"掩护"改写攻击目标时用）
+func _dice_ref_of(play: Dictionary) -> Dictionary:
+	if bool(play.get("is_player", false)):
+		return {"is_player": true, "enemy_index": -1, "slot_index": int(play.get("slot_index", 0))}
+	return {"is_player": false, "enemy_index": int(play.get("enemy_index", 0)), "slot_index": int(play.get("slot_index", 0))}
+
+
+## 骰子引用和一张 play 是不是同一颗骰子
+func _same_dice(dice_ref: Dictionary, play: Dictionary) -> bool:
+	var play_is_player := bool(play.get("is_player", false))
+	if play_is_player:
+		return bool(dice_ref.get("is_player", false)) \
+			and int(dice_ref.get("slot_index", -1)) == int(play.get("slot_index", -2))
+	return (not bool(dice_ref.get("is_player", true))) \
+		and int(dice_ref.get("enemy_index", -1)) == int(play.get("enemy_index", -2)) \
+		and int(dice_ref.get("slot_index", -1)) == int(play.get("slot_index", -2))
+
+
+## 按"已配对"表过滤出还没配对的 play
+func _drop_used(arr: Array, used: Dictionary) -> Array:
+	var out: Array = []
+	for i in arr.size():
+		if not used.has(i):
+			out.append(arr[i])
+	return out
+
+
+## 判断两个play是否双向连线（拼点对）：互指 + 双方都参与
 func _is_clash_pair(a: Dictionary, b: Dictionary) -> bool:
 	if a.target_dice == null or b.target_dice == null:
+		return false
+	if not _play_participates(a) or not _play_participates(b):
 		return false
 	# a指向b的骰子，b指向a的骰子
 	var a_to_b: bool = false
@@ -795,11 +1198,13 @@ func _is_clash_pair(a: Dictionary, b: Dictionary) -> bool:
 	return a_to_b and b_to_a
 
 
-## 判断a是否单向拦截b（a指向b的骰子且a速度>b速度）
+## 判断a是否单向拦截b（a指向b的骰子且a速度>b速度）：双方都参与才成立
 func _is_intercept_pair(a: Dictionary, b: Dictionary) -> bool:
 	if a.target_dice == null:
 		return false
 	if a.speed <= b.speed:
+		return false
+	if not _play_participates(a) or not _play_participates(b):
 		return false
 	# a指向b的骰子
 	if a.is_player and not b.is_player:
@@ -809,103 +1214,234 @@ func _is_intercept_pair(a: Dictionary, b: Dictionary) -> bool:
 	return false
 
 
-## 提取卡牌的伤害值（取第一个damage效果的value）
-func _extract_damage_value(card: CardData) -> int:
-	for e in card.effects:
-		if e.get("effect_type", "") == "damage":
-			return int(e.get("value", 0))
-	return 0
+## 拼点组内顺序（§5.3）：高速方先；同速玩家优先；同角色同速骰子序号小的先
+## 返回 [先, 后]，plays[0] 就是这一组的"高速方"
+func _order_clash_plays(a: Dictionary, b: Dictionary) -> Array:
+	if int(a.speed) != int(b.speed):
+		return [a, b] if int(a.speed) > int(b.speed) else [b, a]
+	if bool(a.is_player) != bool(b.is_player):
+		return [a, b] if bool(a.is_player) else [b, a]
+	if int(a.slot_index) != int(b.slot_index):
+		return [a, b] if int(a.slot_index) < int(b.slot_index) else [b, a]
+	return [a, b]
 
 
-## 深拷贝effects并覆盖damage值
-func _clone_effects_with_damage_override(card: CardData, new_dmg: int) -> Array:
-	var cloned: Array = []
-	for e in card.effects:
-		var copy = e.duplicate()
-		if copy.get("effect_type", "") == "damage":
-			copy["value"] = new_dmg
-		cloned.append(copy)
-	return cloned
+## 执行列表排序（§5.3）：速度高者先；同速玩家优先；同角色同速骰子序号小者先
+func _exec_sort_before(a: Dictionary, b: Dictionary) -> bool:
+	if int(a.sort_speed) != int(b.sort_speed):
+		return int(a.sort_speed) > int(b.sort_speed)
+	if bool(a.is_player) != bool(b.is_player):
+		return bool(a.is_player)
+	return int(a.slot_index) < int(b.slot_index)
+
+
+## 打印用的伤害基数（没有 damage 效果时算 0）
+func _print_damage_hint(play: Dictionary) -> int:
+	return maxi(effect_resolver.first_damage_base(play.get("card"), play.get("source"), play.get("target")), 0)
 
 
 ## 结算单个play（未连线，正常执行）
+## 结算显示是「先算后播」：面板内容在动效之前用纯计算预演算好（settle_preview.gd），
+## 面板创建的第一帧就是完整内容（没有占位行）；真实施加仍在动画之后（血条不会提前掉）。
 func _resolve_single_play(play: Dictionary) -> void:
 	var card: CardData = play.card
 	var source = play.source
 	var target = play.target
+	# 时点 play.pre：这张牌确定要出（§6.1 非拼点分支）
+	HookRegistry.trigger_timing(_unit_chain(source), HookRegistry.TIMING_PLAY_PRE, 0, {"card": card, "slot_index": play.get("slot_index", -1)})
+	# 预演（只算不应用）：拿到这次结算的完整条目；空 = 什么都不显示，不建面板
+	var entries: Array = SettlePreviewScript.preview_single(card, source, target, effect_resolver)
+	var log_view = null
+	if ui_controller and DisplayServer.get_name() != "headless" and not entries.is_empty():
+		log_view = HookLogPanelScript.new(ui_controller)
+		log_view.name = "SingleHookLog"
+		ui_controller.root_node.add_child(log_view)
+		# 单张卡最终位置：屏幕中央、结算缩放（口径在 hand_layout_presets.gd）；面板左右贴着它
+		var vp: Vector2 = ui_controller.root_node.get_viewport_rect().size
+		var cw: float = HandLayoutPresets.CARD_WIDTH * HandLayoutPresets.RESOLVE_SINGLE_SCALE
+		var ch: float = HandLayoutPresets.CARD_HEIGHT * HandLayoutPresets.RESOLVE_SINGLE_SCALE
+		var card_rect := Rect2(vp * 0.5 - Vector2(cw, ch) * 0.5, Vector2(cw, ch))
+		log_view.set_card_bounds(card_rect, card_rect)
+		log_view.set_entries(entries)   # 第一帧就是完整内容
+		# begin_single() 只做淡入，不 await：0.12s 淡入被卡牌动画的 1.25s 完全覆盖
+		log_view.begin_single()
 	if ui_controller:
-		await ui_controller.show_resolve_animation(card, source is PlayerManager, _get_effect_sources(card, source, target), play.slot_index, play.get("enemy_index", -1))
+		await ui_controller.show_resolve_animation(card, source is PlayerManager, play.slot_index, play.get("enemy_index", -1))
+	# 真实结算（数值/钩子/方向都按原样走）——位置不变，仍在动画之后
+	HookCallLogScript.begin()
+	# 时点 play.main：效果结算（§6.1）
+	HookRegistry.trigger_timing(_unit_chain(source), HookRegistry.TIMING_PLAY_MAIN, 0, {"card": card})
+	# 告诉 resolver 当前时点：声明 timing == play.main 的效果立即执行，其它时点的挂到 TimingBus（§6.6）
+	effect_resolver.set_current_timing(HookRegistry.TIMING_PLAY_MAIN)
 	var results = effect_resolver.resolve_effects(card.effects, source, target)
 	for r in results:
 		if r is Dictionary and r.get("pending", false):
 			await effect_resolver.pending_effect_completed
 			break
+	effect_resolver.set_current_timing(HookRegistry.TIMING_EFFECT_MAIN)
+	HookCallLogScript.end()
+	# 时点 play.post：出的后续（回收卡在 _resolve_all_plays 里紧接着做）（§6.1）
+	HookRegistry.trigger_timing(_unit_chain(source), HookRegistry.TIMING_PLAY_POST, 0, {"card": card})
 	if ui_controller:
 		if source is PlayerManager:
 			_update_player_ui()
 		elif source is EnemyUnit:
 			ui_controller.update_single_enemy(source)
+	# 钩子面板：内容早已填好，这里只负责和命中演出一起收掉
+	if log_view:
+		await log_view.finish_single()
+
+## 取单位自己的钩子链（玩家/敌人都有 hook_chain；取不到就退到战斗流程链）
+func _unit_chain(source):
+	if source != null and source.get("hook_chain") != null:
+		return source.hook_chain
+	return hook_chain
 
 
-## 结算对拼对（伤害抵消，双方同时结算）
+## 防御对（§5.2，2026-12-06 主人拍板）：**两次单张结算**，不比较差值、不触发 clash 时点。
+##   1. 先按卡面完整结算非攻击卡（护甲/其它效果，play 分支）；
+##   2. 再让被拦下的攻击卡做一次**单方面攻击**（play 分支，目标仍是这张卡的主人）。
+## plays[0] = 非攻击卡（防御牌），plays[1] = 攻击卡（由执行列表排好顺序）。
+func _resolve_defense_pair(defense_play: Dictionary, attack_play: Dictionary) -> void:
+	if _is_play_sides_alive(defense_play):
+		await _resolve_single_play(defense_play)
+	if _is_play_sides_alive(attack_play):
+		await _resolve_single_play(attack_play)
+
+
+## 结算拼点对（§5.2，顺序写死）：
+##   a. 先结算护甲：双方的 block 效果先生效（走正常 block 处理器，触发 block 钩子）
+##   b. 再各自算伤害：基数 = 卡牌第一个 damage 效果的 value，走完整攻击侧管线（只算不扣）
+##   c. 相减：高的一方打出差值，相等则都不打出
+##   d. 差值通过目标 take_damage 落地（护甲会挡、易伤会乘——不在 b 步重复算）
+##   e. 双方其余效果（抽牌、上 buff、削上限等）按原顺序照常执行
+## plays[0] = 组内先手（= 高速方，同速为玩家），由 _order_clash_plays() 排好
 func _resolve_clash_pair(play_a: Dictionary, play_b: Dictionary) -> void:
-	var dmg_a = _extract_damage_value(play_a.card)
-	var dmg_b = _extract_damage_value(play_b.card)
-	# 伤害抵消：高伤害方实际造成 (高-低)，低伤害方伤害为0
-	var actual_dmg_a := 0
-	var actual_dmg_b := 0
-	if dmg_a > dmg_b:
-		actual_dmg_a = dmg_a - dmg_b
-	elif dmg_b > dmg_a:
-		actual_dmg_b = dmg_b - dmg_a
-	print("[CLASH] resolve: %s(dmg=%d→%d) vs %s(dmg=%d→%d)" % [play_a.card.name, dmg_a, actual_dmg_a, play_b.card.name, dmg_b, actual_dmg_b])
-	# 同时播放两张卡的结算动画（左右并排）
+	var sides: Array = [play_a, play_b]
+	# 时点 clash.pre：配对确定的瞬间（§6.1 拼点分支；战斗流程链，双方在 ctx 里）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_CLASH_PRE, 0, {
+		"card_a": play_a.card, "card_b": play_b.card, "play_a": play_a, "play_b": play_b})
+	# 预演（只算不应用）：两个面板的内容都在动效之前算好（段2 拼点 / 段3 落地各一份）
+	var clash_entries: Array = SettlePreviewScript.preview_clash(play_a, play_b, effect_resolver)
+	# 真实结算的钩子记录（仅供调试/日志；面板用的是上面的预演快照）
+	HookCallLogScript.begin()
+	# 演出·段1（拼点）：两张卡并排飞入；钩子面板在这里就带上完整内容一起淡入
+	# 这里只 await 布景；拼点数值要等 clash.main 之后的伤害管线，见下面的 play_judge。
+	var fx = null
 	if ui_controller:
-		await ui_controller.show_clash_resolve_animation(
+		fx = ui_controller.begin_clash_resolve_animation(
 			play_a.card, play_b.card,
 			play_a.source is PlayerManager, play_b.source is PlayerManager,
-			_get_effect_sources(play_a.card, play_a.source, play_a.target),
-			_get_effect_sources(play_b.card, play_b.source, play_b.target),
 			play_a.slot_index, play_b.slot_index,
-			play_a.get("enemy_index", -1), play_b.get("enemy_index", -1)
+			play_a.get("enemy_index", -1), play_b.get("enemy_index", -1),
+			clash_entries
 		)
-	# 效果依次执行（会改变HP等状态，有先后）：一方无伤害时先结算无伤害方效果，再结算有伤害方伤害；双方都有伤害按速度排序
-	var ordered: Array = [play_a, play_b]
-	var ordered_dmg: Array = [actual_dmg_a, actual_dmg_b]
-	if dmg_a == 0 and dmg_b > 0:
-		ordered = [play_a, play_b]
-		ordered_dmg = [actual_dmg_a, actual_dmg_b]
-	elif dmg_b == 0 and dmg_a > 0:
-		ordered = [play_b, play_a]
-		ordered_dmg = [actual_dmg_b, actual_dmg_a]
-	elif play_b.speed > play_a.speed:
-		ordered = [play_b, play_a]
-		ordered_dmg = [actual_dmg_b, actual_dmg_a]
-	for i in range(ordered.size()):
-		var play = ordered[i]
-		var actual_dmg: int = ordered_dmg[i]
-		var card: CardData = play.card
-		var source = play.source
-		var target = play.target
-		if source is PlayerManager and source.is_dead:
-			continue
-		if source is EnemyUnit and source.is_dead:
-			continue
-		if target is EnemyUnit and target.is_dead:
-			continue
-		if target is PlayerManager and target.is_dead:
-			continue
-		var effects_to_use = _clone_effects_with_damage_override(card, actual_dmg)
-		var results = effect_resolver.resolve_effects(effects_to_use, source, target)
-		for r in results:
-			if r is Dictionary and r.get("pending", false):
-				await effect_resolver.pending_effect_completed
-				break
-		if ui_controller:
-			if source is PlayerManager:
+		await fx.fly_in()
+	# 时点 clash.main：护甲 → 伤害加成 → 相减（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_CLASH_MAIN, 0, {
+		"card_a": play_a.card, "card_b": play_b.card})
+	# 告诉 resolver 当前时点：声明 timing == clash.main 的效果立即执行，其它时点的挂到 TimingBus（§6.6）
+	effect_resolver.set_current_timing(HookRegistry.TIMING_CLASH_MAIN)
+	# a. 先结算护甲
+	for play in sides:
+		if _is_play_sides_alive(play):
+			await _resolve_effects_of_types(play, ["block"])
+	# b. 再各自算伤害（只算不扣，不触发 on_attack_hit）
+	var computed: Array = []
+	for play in sides:
+		var ctx: Dictionary = {}
+		var base: int = effect_resolver.first_damage_base(play.card, play.source, play.target)
+		var dmg: int = 0
+		if base >= 0:
+			dmg = effect_resolver.compute_attack_damage(base, play.source, play.target, ctx)
+		computed.append({"play": play, "dmg": dmg, "ctx": ctx})
+	var first: Dictionary = computed[0]
+	var second: Dictionary = computed[1]
+	# c. 相减
+	var diff := 0
+	var winner: Dictionary = {}
+	if int(first.dmg) > int(second.dmg):
+		diff = int(first.dmg) - int(second.dmg)
+		winner = first
+	elif int(second.dmg) > int(first.dmg):
+		diff = int(second.dmg) - int(first.dmg)
+		winner = second
+	print("[CLASH] resolve: %s(dmg=%d) vs %s(dmg=%d) → diff=%d" % [
+		play_a.card.name, int(first.dmg), play_b.card.name, int(second.dmg), diff])
+	# 演出·段2（判定：输方淡出 / 平局一起淡出）。面板内容已在段1 就位，这里只做判定动作。
+	if fx:
+		var winner_side := "tie"
+		if not winner.is_empty():
+			winner_side = "player" if winner.play.source is PlayerManager else "enemy"
+		await fx.play_judge(winner_side)
+	# d. 差值落地：段3 面板先算好受击侧修正（易伤/减伤/残像/薄葬），命中前淡入
+	if not winner.is_empty() and diff > 0:
+		var w_play: Dictionary = winner.play
+		if _is_play_sides_alive(w_play):
+			if fx:
+				await fx.prepare_damage_log(
+					SettlePreviewScript.preview_landing(w_play.target, diff, w_play.source))
+			effect_resolver.apply_attack_damage(diff, w_play.source, w_play.target, winner.ctx)
+	if fx:
+		# 段3 收尾：让命中演出（伤害数字/震屏）与钩子日志一起播完再收掉对拼画面
+		await fx.finish()
+	# 时点 clash.post：拼点结果之后（§6.1）
+	HookRegistry.trigger_timing(hook_chain, HookRegistry.TIMING_CLASH_POST, 0, {"diff": diff})
+	# e. 其余效果（伤害/护甲已单独结算，这里不再重复）
+	for play in sides:
+		if _is_play_sides_alive(play):
+			await _resolve_remaining_clash_effects(play)
+	# UI 刷新
+	if ui_controller:
+		for play in sides:
+			if play.source is PlayerManager:
 				_update_player_ui()
-			elif source is EnemyUnit:
-				ui_controller.update_single_enemy(source)
+			elif play.source is EnemyUnit:
+				ui_controller.update_single_enemy(play.source)
+	# 拼点结算结束，时点复位
+	effect_resolver.set_current_timing(HookRegistry.TIMING_EFFECT_MAIN)
+	# 本次结算结束：停止记录（缓冲保留到下一次 begin，方便需要时再取最后一次）
+	HookCallLogScript.end()
+
+## 这张牌的来源与目标都还活着（死了就不结算）
+func _is_play_sides_alive(play: Dictionary) -> bool:
+	var source = play.get("source")
+	var target = play.get("target")
+	if source != null and bool(source.get("is_dead")):
+		return false
+	if target != null and bool(target.get("is_dead")):
+		return false
+	return true
+
+## 只结算指定类型的 effect（拼点 a 步：护甲）
+func _resolve_effects_of_types(play: Dictionary, effect_types: Array) -> void:
+	var picked: Array = []
+	for e in play.card.effects:
+		if effect_types.has(str(e.get("effect_type", ""))):
+			picked.append(e)
+	if picked.is_empty():
+		return
+	var results = effect_resolver.resolve_effects(picked, play.source, play.target)
+	for r in results:
+		if r is Dictionary and r.get("pending", false):
+			await effect_resolver.pending_effect_completed
+			break
+
+## 拼点 e 步：结算"其余效果"（排除伤害类与护甲，避免和差值/护甲重复结算）
+func _resolve_remaining_clash_effects(play: Dictionary) -> void:
+	var picked: Array = []
+	for e in play.card.effects:
+		var et := str(e.get("effect_type", ""))
+		if et == "block" or DAMAGE_EFFECT_TYPES.has(et):
+			continue
+		picked.append(e)
+	if picked.is_empty():
+		return
+	var results = effect_resolver.resolve_effects(picked, play.source, play.target)
+	for r in results:
+		if r is Dictionary and r.get("pending", false):
+			await effect_resolver.pending_effect_completed
+			break
 
 
 ## 回收已打出的卡牌到牌库
@@ -920,37 +1456,3 @@ func _recycle_play_card(play: Dictionary) -> void:
 		var e_cs = _enemy_card_systems.get(e_idx)
 		if e_cs:
 			e_cs.play_card(card, target)
-
-
-## B4: 获取对该卡牌效果产生影响的来源标注（buff/遗物等）
-## 返回格式：["力量：伤害+2", "易伤：受到伤害×1.5", ...]
-func _get_effect_sources(card: CardData, source, target) -> Dictionary:
-	var has_damage := false
-	var has_block := false
-	for effect in card.effects:
-		var et = effect.get("effect_type", "")
-		if et in ["damage", "damage_if_debuff", "damage_if_kill_max_hp", "damage_and_stun_intent", "contract"]:
-			has_damage = true
-		if et == "block":
-			has_block = true
-	var player_sources: Array = []
-	var enemy_sources: Array = []
-	var src_bm = _get_buff_manager(source)
-	var tgt_bm = _get_buff_manager(target)
-	if source is PlayerManager:
-		if src_bm:
-			player_sources.append_array(src_bm.get_source_annotations(has_damage, has_block, true))
-		if tgt_bm:
-			enemy_sources.append_array(tgt_bm.get_source_annotations(has_damage, has_block, false))
-	else:
-		if src_bm:
-			enemy_sources.append_array(src_bm.get_source_annotations(has_damage, has_block, true))
-		if tgt_bm:
-			player_sources.append_array(tgt_bm.get_source_annotations(has_damage, has_block, false))
-	return {"player": player_sources, "enemy": enemy_sources}
-
-
-func _get_buff_manager(unit) -> BuffManager:
-	if unit is PlayerManager: return unit.buff_manager
-	if unit is EnemyUnit: return unit.buff_manager
-	return null

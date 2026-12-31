@@ -1,0 +1,13 @@
+{
+  "name": "arrow_tip",
+  "kind": "arrow_tip",
+  "variant": "depth",
+  "_comment": "箭头尖（定稿候选 ③ 厚度版）：实心像素三角 + 1px INK 暗描边 + 顶部 GOLD_L 亮边，11x11 设计像素（=22x22 屏幕）",
+  "size": [
+    11,
+    11
+  ],
+  "body": "GOLD",
+  "lit": "GOLD_L",
+  "dark": "GOLD_D"
+}

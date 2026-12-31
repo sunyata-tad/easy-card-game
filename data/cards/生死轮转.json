@@ -19,6 +19,7 @@
 			"effect_type": "swap_draw_discard"
 		}
 	],
-	"art": "res://art_assets/pixel/card_shengsilunzhuan.png",
-	"cost": 2
+	"art": "res://assets/cards/card_生死轮转_art.png",
+	"cost": 2,
+	"effect_kind": "support"
 }

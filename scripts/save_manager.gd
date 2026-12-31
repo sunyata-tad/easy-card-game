@@ -104,9 +104,14 @@ func _serialize_game_data() -> Dictionary:
 	return {
 		"player_deck": deck_data,
 		"relics": relic_ids,
+		"player_passives": GameData.get_passive_ids(),
 		"player_max_hp": GameData.player_max_hp,
 		"player_current_hp": GameData.player_current_hp,
-		"player_strength": GameData.player_strength,
+		"player_max_energy": GameData.player_max_energy,
+		"player_energy_regen": GameData.player_energy_regen,
+		"player_slots": GameData.player_slots,
+		"player_speed_min": GameData.player_speed_min,
+		"player_speed_max": GameData.player_speed_max,
 
 		"gold": GameData.gold,
 		"battles_won": GameData.battles_won,
@@ -114,7 +119,9 @@ func _serialize_game_data() -> Dictionary:
 		"cards_played": GameData.cards_played,
 		"player_exp": GameData.player_exp,
 		"player_level": GameData.player_level,
-		"player_attribute_points": GameData.player_attribute_points
+		"player_attribute_points": GameData.player_attribute_points,
+		"inventory": GameData.get_inventory(),
+		"inventory_slots": GameData.inventory_slots
 	}
 
 ## 序列化地图状态
@@ -145,7 +152,12 @@ func apply_game_data(data: Dictionary) -> void:
 	
 	GameData.player_max_hp = game_data.get("player_max_hp", 50)
 	GameData.player_current_hp = game_data.get("player_current_hp", 50)
-	GameData.player_strength = game_data.get("player_strength", 0)
+	# 旧存档没有这三个键：按默认值兜底，不报错
+	GameData.player_max_energy = game_data.get("player_max_energy", 5)
+	GameData.player_energy_regen = game_data.get("player_energy_regen", 1)
+	GameData.player_slots = game_data.get("player_slots", 2)
+	GameData.player_speed_min = game_data.get("player_speed_min", 2)
+	GameData.player_speed_max = game_data.get("player_speed_max", 4)
 
 	GameData.gold = game_data.get("gold", 0)
 	GameData.battles_won = game_data.get("battles_won", 0)
@@ -154,6 +166,10 @@ func apply_game_data(data: Dictionary) -> void:
 	GameData.player_exp = game_data.get("player_exp", 0)
 	GameData.player_level = game_data.get("player_level", 1)
 	GameData.player_attribute_points = game_data.get("player_attribute_points", 0)
+	# 旧存档没有 inventory 键：按空背包兜底，不报错
+	# 旧存档没有 inventory_slots 键：按默认 20 格兜底
+	GameData.inventory_slots = maxi(int(game_data.get("inventory_slots", GameData.DEFAULT_INVENTORY_SLOTS)), 1)
+	GameData.set_inventory(game_data.get("inventory", []))
 	
 	# 恢复牌组（优先使用存档中的升级/标签数据）
 	var deck_data = game_data.get("player_deck", [])
@@ -172,9 +188,12 @@ func apply_game_data(data: Dictionary) -> void:
 			var effects = card_info.get("effects", [])
 			if effects.size() > 0:
 				card.effects = effects
+			# 标签以卡牌定义为准：新加的数据标签（NoClash/NoDice 这类）不能被旧存档的 tags 覆盖掉；
+			# 旧存档里多出来的标签仍然保留（取并集）。
 			var tags = card_info.get("tags", [])
-			if tags.size() > 0:
-				card.tags = tags
+			for t in tags:
+				if not card.tags.has(t):
+					card.tags.append(t)
 			var treated_as = card_info.get("treated_as", [])
 			if treated_as.size() > 0:
 				card.treated_as = treated_as
@@ -188,13 +207,21 @@ func apply_game_data(data: Dictionary) -> void:
 		if relic:
 			GameData.relics.append(relic.duplicate())
 	
+	# 恢复被动 id（旧存档没有 player_passives 键：按"默认无被动"兜底，不报错）
+	GameData.player_passives.clear()
+	var passive_ids = game_data.get("player_passives", [])
+	if passive_ids is Array:
+		for passive_id in passive_ids:
+			if passive_id is String and not passive_id.is_empty():
+				GameData.player_passives.append(passive_id)
+	
 	GameData.deck_changed.emit(GameData.player_deck)
 	GameData.hp_changed.emit(GameData.player_current_hp, GameData.player_max_hp)
 	GameData.gold_changed.emit(GameData.gold)
-	GameData.stats_changed.emit(GameData.player_strength)
 	GameData.exp_changed.emit(GameData.player_exp, GameData.get_exp_for_next_level())
 	GameData.level_changed.emit(GameData.player_level)
 	GameData.attribute_points_changed.emit(GameData.player_attribute_points)
+	GameData.inventory_changed.emit(GameData.get_inventory())
 
 ## 快捷存档方法
 func save_map_state() -> bool:

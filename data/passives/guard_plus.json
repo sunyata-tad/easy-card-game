@@ -1,0 +1,9 @@
+{
+  "id": "guard_plus",
+  "name": "护甲 +1",
+  "description": "每次获得护甲时，额外 +1。",
+  "rarity": "common",
+  "hooks": [
+    {"hook": "calc_attack_block", "effect": "add_value", "priority": 10, "params": {"n": 1}, "label": "额外护甲 +1"}
+  ]
+}

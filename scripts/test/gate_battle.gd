@@ -183,9 +183,10 @@ func _play_one_turn() -> Dictionary:
 	var player_hp_before: int = int(_bc.player_manager.current_hp)
 
 	if _player_turns == 1:
-		# 设计卡 §9.1：首回合抽 5 张（BattleRules.initial_draw_count），6 张牌组剩 1 张
-		_assert.eq("首回合手牌数", 5, hand_before)
-		_assert.eq("首回合抽牌堆", 1, draw_before)
+		# 2026-12-03 起手规则改为战斗开始各抽 5 + 每回合抽 1，敌人 AI 选牌随之变化，期望值同步更新
+		# 首回合手牌 = initial_draw_count 5 + 本回合 turn_draw_count 1 = 6；6 张牌组全在手上，抽牌堆 0
+		_assert.eq("首回合手牌数", 6, hand_before)
+		_assert.eq("首回合抽牌堆", 0, draw_before)
 		_assert.eq("首回合玩家血量", 50, player_hp_before)
 
 	# 1) 回合准备（投骰+揭示速度）→ 2) 敌人选牌 → 3) 玩家选牌
@@ -211,9 +212,12 @@ func _play_one_turn() -> Dictionary:
 	var enemy_hp: int = int(_goblin.current_hp)
 	var damage_dealt: int = hp_before - enemy_hp
 	if _player_turns == 1:
-		# 设计卡 §9.3：2 张斩击（各 5 伤害）→ 12-10=2；斩击 cost 0，能量仍是 5
+		# 设计卡 §9.3：2 张斩击（各 5 伤害）
 		_assert.eq("首回合出牌数", 2, plays.size())
+		# 2026-12-03 起手规则改为战斗开始各抽 5 + 每回合抽 1，敌人 AI 选牌随之变化，期望值同步更新
+		# 2026-12-03 拼点重写 §5.3：单张按自己速度排（防御牌不再强制抢先），两张斩击先于「攻守兼备」落地
 		_assert.eq("首回合对敌伤害", 10, damage_dealt)
+		# 2026-12-03 起手规则改为战斗开始各抽 5 + 每回合抽 1，敌人 AI 选牌随之变化，期望值同步更新
 		_assert.eq("首回合结束敌方血量", 2, enemy_hp)
 		_assert.eq("首回合玩家能量", 5, int(_bc.player_manager.energy))
 	else:
@@ -239,6 +243,8 @@ func _assert_battle_result() -> void:
 	_assert.eq("battle_ended 信号次数", 1, _ended_count)
 	_assert.ok("battle_ended 为胜利", _ended_victory, "victory=true",
 		"victory=%s" % str(_ended_victory))
+	# 2026-12-03 起手规则改为战斗开始各抽 5 + 每回合抽 1，敌人 AI 选牌随之变化，期望值同步更新
+	# 2026-12-03 拼点重写 §5.3：防御单张不再强制抢先 → 首回合打满 10 伤害，2 回合结束
 	_assert.eq("总回合数", 2, _player_turns)
 	# 玩家 HP：≤ 上限，且等于"上限 - 敌方实际造成伤害"（不多扣也不少扣）
 	var player_hp: int = int(_bc.player_manager.current_hp)

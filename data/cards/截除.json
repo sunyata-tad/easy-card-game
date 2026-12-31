@@ -16,5 +16,7 @@
 			"value": 10
 		}
 	],
-	"cost": 2
+	"cost": 2,
+	"art": "res://assets/cards/card_截除_art.png",
+	"effect_kind": "attack"
 }

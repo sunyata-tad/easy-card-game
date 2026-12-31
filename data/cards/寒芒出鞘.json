@@ -7,7 +7,8 @@
 	"target_type": "self",
 	"tags": [
 		"Skill",
-		"Common"
+		"Common",
+		"NoDice"
 	],
 	"treated_as": [],
 	"effects": [
@@ -15,5 +16,7 @@
 			"effect_type": "search_draw_damage_attack"
 		}
 	],
-	"cost": 1
+	"cost": 1,
+	"art": "res://assets/cards/card_寒芒出鞘_art.png",
+	"effect_kind": "support"
 }

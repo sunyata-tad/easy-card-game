@@ -1,10 +1,65 @@
 # 地图 UI 规范（v2 · 朴素版 · 设计样张阶段）
 
-> **状态：形式已定（朴素版），仍为设计样张，未接线。**
-> 样张：**`map_form_simple_single.png`（单出口）/ `map_form_simple_fork.png`（三岔口）** ← 以这两张为准；
+> **状态（2026-12-06 更新）：节点归属 / 平移 / 连线以本文 §A「现行实现」为准；§0~§5 与 v4~v8 是设计样张与历史方案。**
+> 样张：**`map_form_simple_single.png`（单出口）/ `map_form_simple_fork.png`（三岔口）** ← 这两张仍可看形式；
 > `map_form_A/B/C_*.png`、`map_form_variant_*.png`、`map_kit_mock.png` 为**历史方案，已作废**（见 §0.4）；
-> 现状截图 `map_before.png`。本轮**没改任何代码/场景**。
 > 生成脚本：`tools/art/gen_map_simple.py`（当前方案）、`gen_map_forms.py` / `gen_map_variants.py` / `gen_map_mock.py`（历史）。
+
+## A. 现行实现（2026-12-06 重排；改地图先看这一节）
+
+> 代码：`scenes/MapScreen.tscn` + `scripts/map_screen.gd`；连线数据唯一来源 `MapController.get_link_pairs()`。
+> 证据：`.dsh/work/T-20261206-ux-polish/`（需求/设计/截图）。
+
+### A.1 固定层：任何一层的内容变化都不许推挤别的层
+
+| 层 | 节点 | 父节点 | 位置（1152×648） | 内容变化会影响别人吗 |
+|---|---|---|---|---|
+| 背景 | `MapBgArt` | `MapScreen` | 全屏 anchors | 否 |
+| 顶栏 | `Header`（HBox） | `MapScreen` | (12,4) 1128×40 | 否（高度写死） |
+| 信息区 | `InfoPanel` | `MapScreen` | (40,44) 1072×152，`clip_contents` | **否**（高度写死，内容内部替换） |
+| 九宫格 | `MapStage` → `NodeContainer` / `RoadLayer` | `MapScreen` | (0,196) 1152×452，`clip_contents` | 否 |
+| 日志 | `LogPanel` | `MapScreen` | (12,512) 480×126 | 否（覆盖层，不参与布局） |
+| 弹窗 | `StatusPanel` / 角色 / 背包 / 结算 | `MapScreen` 覆盖层 | 全屏 | 否 |
+
+**根因记录**：旧版是 `MainVBox → TopSection → InteractablesSection → MapSection → LogSection` 的流式 VBox，
+信息区高度由描述行数决定；点交互物时换一块更高的内容，下面所有层整体下移（2026-12-06 实测坐标漂移）。
+现在四层全部固定 rect，不再有兄弟节点互相影响。
+
+### A.2 信息区（固定 152，就地替换）
+
+```
+NameRow   y=44..72   28  当前地点名（24 号）= 九宫格上这个地点的显示名（第 N 层·类型 / 真实地名）
+DescScroll y=76..156 80  12 号满宽描述（ScrollContainer，超长滚动，不撑高）
+LinksRow  y=160..192 32  「这里有：」+ 单位按钮（无图标位；见 A.2 注）
+```
+
+- 点单位：**弹交互窗**（屏幕正中的半透明面板，跟战斗结算窗同一形态；C-27/`interactable_popup.gd`），
+  信息区**保持地点介绍不动**。弹窗里是单位名 / 描述 / 动作按钮 / 关闭；点空白也关。
+- 旧版是"信息区三块就地替换成单位信息"，已废弃（主人 2026-12-06：不要覆盖地点介绍）。
+- 「这里有：」的单位按钮**不画空的 16×16 图标位**（`PixelScreenKit.make_action_button(..., with_icon=false)`）；
+  旧版每个按钮左边都挂一个空方框，很难看。
+- 地点名**不再统一显示"塔门"**：直接用地点的显示名（无尽模式如「第 3 层·战斗」、营地；普通地图用真实地名）。
+- 长描述滚动，不缩字号、不裁掉入口（AC D4）。
+
+### A.3 九宫格与镜头平移
+
+- 九宫格中心仍是屏幕 **(576,297)**（§0.2 口径不变）；`MAP_STAGE_TOP = 196`，
+  `_get_center_pos()` 用常量反算，**不再读 `node_container.global_position`**。
+- 移动到相邻格 = 3×3 窗口整体平移一格，所有内容**同一个位移量**（北 = 内容下移 64，东 = 内容左移 140…）。
+- 动画：所有节点从 `final - pan` 平移到 `final`（0.45s，EASE_IN_OUT）；进入的从屏外滑入、离开的滑出并淡出。
+- **能走（`can_move_to`）就一定有动画**；不再用 `has_movement` 门控（旧版会"有时直接切过去"）。
+- 动画期间信息区内容不动，结束后统一贴新地点（避免文字在平移中途闪）。
+
+### A.4 连线
+
+- 数据：`MapController.get_link_pairs()` 只返回**真实存在的连接**。
+  无尽模式 = 中心 ↔ 每个 `has_connection` 的格子；普通地图 = 9 格里 `connections` 互指的任意两格（支持邻格拐角连接）。
+- 绘制：`RoadLayer`（`MapStage` 第一个子节点，`_draw`），**每帧按节点当前 position 画**，所以动画时线跟着节点走。
+- 端点：节点**中心到中心**（节点不透明、盖住线头，接缝不会断）；4px 硬边；正交直走，斜向 2px 阶梯。
+- 颜色两档：可达 `GOLD_D (110,92,54)`；不可达（被挡住）`(58,58,68)`。不做虚线（4px 宽虚线会碎）。
+- 已删除：旧 `_rebuild_roads` 的"每个非空格子无条件一条 ColorRect"、空函数 `_on_road_draw`、大量 `[diag]` print。
+
+---
 
 ## 0. 形式（2026-11-28 定稿）
 
@@ -76,7 +131,7 @@
 
 ## 布局 v4：3×3 + 大信息区 + 日志（**已作废，见 §v4 作废原因**）
 
-> 样张：`art_assets/draft/map_layout_v4.png`（色块 + 必要文字，**未接线**）
+> 样张：`assets/draft/map_layout_v4.png`（色块 + 必要文字，**未接线**）
 > 生成：`python tools/art/gen_map_layout_v4.py`
 
 **为什么改成这样**：用户澄清了两个前提 ——
@@ -110,7 +165,7 @@
 
 ## 布局 v6：地图名当标题 + 格子上移（已被 v7 / v8 取代）
 
-> 样张：`art_assets/draft/map_layout_v6.png`　生成：`python tools/art/gen_map_layout_v6.py`
+> 样张：`assets/draft/map_layout_v6.png`　生成：`python tools/art/gen_map_layout_v6.py`
 > 相对 v5 只改两处，其余（散文满宽 / 分隔线 / "这里有："+ 单位按钮 / 100×34 与 140·64 步进 / 日志 / 背景）完全照旧。
 
 ### 结论：**顶栏中间放"第 N 层"是错的**
@@ -137,7 +192,7 @@
 
 
 
-> 样张：`art_assets/draft/map_layout_v5.png`（色块 + 必要文字，**未接线**）
+> 样张：`assets/draft/map_layout_v5.png`（色块 + 必要文字，**未接线**）
 > 生成：`python tools/art/gen_map_layout_v5.py`
 
 | 区块 | y 范围 | 内容与尺寸 |
@@ -259,7 +314,7 @@
 ## 6. 命名与落点
 
 ```
-art_assets/map/                    素材根目录（本轮未创建，接线时再建）
+assets/map/                    素材根目录（本轮未创建，接线时再建）
   node_frame_<state>.png           四种状态的外框（24×24 dw，中心透明）
   icon_<kind>.png                  五种关卡图标（20×20 dw，单色 + alpha）
   link_<style>.png                 三种连线（2×12 dw 的虚线片，平铺用）

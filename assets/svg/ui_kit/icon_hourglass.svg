@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- icon_hourglass：16px 线性图标（沙漏）。2px 网格下的 1.5px 描边、圆角接点，
+       和 arrow_tip 同一族。白图，颜色靠 modulate。 -->
+  <path d="M4.6 3 H11.4 L8 8 L11.4 13 H4.6 L8 8 Z" fill="none" stroke="#ffffff"
+        stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

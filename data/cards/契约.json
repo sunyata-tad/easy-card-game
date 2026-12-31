@@ -3,11 +3,11 @@
 	"name": "契约",
 	"type": "attack",
 	"description": "造成50点伤害，若击杀敌人，生命值永久上限减少1",
-	"rarity": "uncommon",
+	"rarity": "rare",
 	"target_type": "single_enemy",
 	"tags": [
 		"Attack",
-		"Uncommon"
+		"Rare"
 	],
 	"treated_as": [],
 	"effects": [
@@ -16,6 +16,7 @@
 			"value": 50
 		}
 	],
-	"art": "res://art_assets/pixel/card_qiyue.png",
-	"cost": 3
+	"art": "res://assets/cards/card_契约_art.png",
+	"cost": 3,
+	"effect_kind": "attack"
 }

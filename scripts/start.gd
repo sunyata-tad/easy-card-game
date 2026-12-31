@@ -5,6 +5,7 @@ extends Control
 var _confirmation_dialog: ConfirmationDialog = null  ## 新游戏确认对话框（覆盖存档提示）
 
 func _ready():
+	_apply_pixel_background()
 	_setup_buttons()
 	_update_continue_button()
 	if TransitionManager == null or not TransitionManager.is_transitioning():
@@ -22,19 +23,21 @@ func _setup_buttons():
 	var exit_button = get_node_or_null("MenuCenter/MenuBox/Button_exit")
 
 	if start_button:
+		_style_menu_button(start_button)
 		if UIStyle:
-			UIStyle.style_primary_button(start_button)
 			UIStyle.attach_button_anim(start_button)
 		if not start_button.pressed.is_connected(_on_start_pressed):
 			start_button.pressed.connect(_on_start_pressed)
 
 	if continue_button:
+		_style_menu_button(continue_button)
 		if UIStyle:
 			UIStyle.attach_button_anim(continue_button)
 		if not continue_button.pressed.is_connected(_on_continue_pressed):
 			continue_button.pressed.connect(_on_continue_pressed)
 
 	if exit_button:
+		_style_menu_button(exit_button)
 		if UIStyle:
 			UIStyle.attach_button_anim(exit_button)
 		if not exit_button.pressed.is_connected(_on_exit_pressed):
@@ -57,6 +60,7 @@ func _setup_buttons():
 			menu_box.add_child(settings_btn)
 		if UIStyle:
 			UIStyle.attach_button_anim(settings_btn)
+		_style_menu_button(settings_btn)
 		if not settings_btn.pressed.is_connected(_on_settings_pressed):
 			settings_btn.pressed.connect(_on_settings_pressed)
 
@@ -71,6 +75,7 @@ func _setup_buttons():
 		menu_box.move_child(deck_btn, settings_idx)
 		if UIStyle:
 			UIStyle.attach_button_anim(deck_btn)
+		_style_menu_button(deck_btn)
 		if not deck_btn.pressed.is_connected(_on_deck_config_pressed):
 			deck_btn.pressed.connect(_on_deck_config_pressed)
 
@@ -132,7 +137,6 @@ func _start_new_game():
 		_confirmation_dialog.hide()
 	SaveManager.delete_save()
 	GameData.initialize_new_run()
-	GameData.player_strength = 5
 
 	CardPoolManager.unlock_all_cards()
 	_load_player_deck()
@@ -218,3 +222,36 @@ func _on_settings_pressed() -> void:
 func _on_deck_config_pressed() -> void:
 	var deck_btn = get_node_or_null("MenuCenter/MenuBox/Button_deck_config")
 	TransitionManager.transition(GameManager.go_to_deck_config, deck_btn)
+
+## 背景换成像素版（最近邻、铺满）
+func _apply_pixel_background() -> void:
+	var bg := get_node_or_null("Background")
+	if bg == null:
+		return
+	var path := "res://assets/draft/menu_bg_px.png"
+	if not ResourceLoader.exists(path):
+		return
+	bg.texture = load(path)
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
+
+
+## 菜单按钮：**所有按钮完全同一套样式**（深底 + 2dw 金边 + 12 号字，无主次区分）。
+## 没有图标就不占位。
+func _style_menu_button(btn: Button) -> void:
+	if btn == null or btn.get_meta("px_styled", false):
+		return
+	btn.set_meta("px_styled", true)
+	btn.custom_minimum_size = Vector2(280, btn.custom_minimum_size.y)   # 五个按钮同宽
+	var sb := PixelScreenKit.frame(PixelStyle.GOLD_D, Color(PixelStyle.PANEL, 1.0))
+	sb.bg_color = Color(PixelStyle.PANEL, 1.0)                         # 不透明，别让背景透出来
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		btn.add_theme_stylebox_override(st, sb)
+	btn.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
+	btn.add_theme_color_override("font_color", PixelStyle.TEXT_BUTTON)
+	btn.add_theme_color_override("font_hover_color", PixelStyle.GOLD_L)
+	btn.add_theme_color_override("font_pressed_color", PixelStyle.GOLD_L)
+	btn.add_theme_color_override("font_focus_color", PixelStyle.GOLD)
+	btn.add_theme_color_override("font_disabled_color", PixelStyle.GOLD_D)

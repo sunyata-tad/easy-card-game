@@ -13,29 +13,29 @@ const COLOR_TEXT := Color(0.9, 0.88, 0.85)
 ## 稀有度边框/角标/宝石颜色。所有 UI（卡牌、牌组配置、战前选择、遗物）统一引用此字典，
 ## 避免此前 3 处定义互不一致的问题。
 const RARITY_COLORS := {
-	"basic": Color(0.6, 0.6, 0.6),
-	"common": Color(0.8, 0.8, 0.8),
-	"uncommon": Color(0.3, 0.8, 0.5),
-	"rare": Color(0.35, 0.6, 1.0),
-	"epic": Color(0.7, 0.4, 0.95),
+	"basic": Color(0.88, 0.88, 0.88),
+	"common": Color(0.30, 0.80, 0.50),
+	"rare": Color(0.35, 0.60, 1.00),
+	"epic": Color(0.70, 0.40, 0.95),
+	"unique": Color(0.85, 0.25, 0.25),
 }
 
 ## 稀有度中文名（角标/筛选显示）
 const RARITY_CN := {
 	"basic": "基础",
 	"common": "普通",
-	"uncommon": "罕见",
 	"rare": "稀有",
 	"epic": "史诗",
+	"unique": "唯一",
 }
 
 ## 稀有度排序权重（用于牌组排序/筛选）
 const RARITY_ORDER := {
 	"basic": 0,
 	"common": 1,
-	"uncommon": 2,
-	"rare": 3,
-	"epic": 4,
+	"rare": 2,
+	"epic": 3,
+	"unique": 4,
 }
 
 ## 卡牌类型中文名
@@ -69,11 +69,20 @@ static func rarity_cn(rarity: String) -> String:
 	return RARITY_CN.get(rarity, rarity)
 
 
+## 稀有度 → 卡框图路径（**唯一口径**：card_ui 和 deck config 都从这里取，别再各写一份 match）。
+## 卡框素材见 doc/card-face-spec.md；五档一律 frame_<rarity>.png，未知 rarity 回退 basic。
+static func rarity_frame_path(rarity: String) -> String:
+	const DIR := "res://assets/cards/"
+	if RARITY_COLORS.has(rarity):
+		return DIR + "frame_%s.png" % rarity
+	return DIR + "frame_basic.png"
+
+
 ## 取适合做标题（卡牌/遗物名称）的颜色：
-## uncommon 及以上用稀有度色突出，basic/common 用默认亮文本色保证可读。
+## rare 及以上用稀有度色突出，basic/common 用默认亮文本色保证可读。
 static func rarity_name_color(rarity: String) -> Color:
 	match rarity:
-		"uncommon", "rare", "epic":
+		"rare", "epic", "unique":
 			return RARITY_COLORS[rarity]
 		_:
 			return COLOR_TEXT
@@ -84,60 +93,14 @@ static func text_color(key: String) -> Color:
 	return TEXT_COLORS.get(key, COLOR_TEXT)
 
 # ====================== 星云背景资源 ======================
-const NEBULA_BLUE: Array[String] = [
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_01-1024x1024.png",
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_02-1024x1024.png",
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_03-1024x1024.png",
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_04-1024x1024.png",
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_05-1024x1024.png",
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_06-1024x1024.png",
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_07-1024x1024.png",
-	"res://assets/Large 1024x1024/Blue Nebula/Blue_Nebula_08-1024x1024.png",
-]
-
-const NEBULA_GREEN: Array[String] = [
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_01-1024x1024.png",
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_02-1024x1024.png",
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_03-1024x1024.png",
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_04-1024x1024.png",
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_05-1024x1024.png",
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_06-1024x1024.png",
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_07-1024x1024.png",
-	"res://assets/Large 1024x1024/Green Nebula/Green_Nebula_08-1024x1024.png",
-]
-
-const NEBULA_PURPLE: Array[String] = [
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_01-1024x1024.png",
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_02-1024x1024.png",
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_03-1024x1024.png",
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_04-1024x1024.png",
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_05-1024x1024.png",
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_06-1024x1024.png",
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_07-1024x1024.png",
-	"res://assets/Large 1024x1024/Purple Nebula/Purple_Nebula_08-1024x1024.png",
-]
-
-const STARFIELDS: Array[String] = [
-	"res://assets/Large 1024x1024/Starfields/Starfield_01-1024x1024.png",
-	"res://assets/Large 1024x1024/Starfields/Starfield_02-1024x1024.png",
-	"res://assets/Large 1024x1024/Starfields/Starfield_03-1024x1024.png",
-	"res://assets/Large 1024x1024/Starfields/Starfield_04-1024x1024.png",
-	"res://assets/Large 1024x1024/Starfields/Starfield_05-1024x1024.png",
-	"res://assets/Large 1024x1024/Starfields/Starfield_06-1024x1024.png",
-	"res://assets/Large 1024x1024/Starfields/Starfield_07-1024x1024.png",
-	"res://assets/Large 1024x1024/Starfields/Starfield_08-1024x1024.png",
-]
-
-## 每个屏幕固定使用的背景（保证不同界面有不同的星云观感）
 const SCREEN_BG: Dictionary = {
-	"menu": "res://art_assets/backgrounds/menu_bg.png",
-	"battle": "res://art_assets/backgrounds/battle_bg.png",
-	"map": "res://art_assets/backgrounds/battle_bg.png",
-	"character_select": "res://art_assets/backgrounds/menu_bg.png",
-	"character_creation": "res://art_assets/backgrounds/menu_bg.png",
-	"reward": "res://art_assets/backgrounds/battle_bg.png",
-	"relic_reward": "res://art_assets/backgrounds/battle_bg.png",
-	"game_over": "res://art_assets/backgrounds/gameover_bg.png",
+	"menu": "res://assets/draft/menu_bg_px.png",
+	"battle": "res://assets/bg/battle_stone_px.png",
+	"map": "res://assets/backgrounds/map_bg_v3.png",
+	"character_select": "res://assets/draft/menu_bg_px.png",
+	"character_creation": "res://assets/draft/menu_bg_px.png",
+	"reward": "res://assets/draft/reward_bg_px.png",
+	"game_over": "res://assets/draft/gameover_bg_px.png",
 }
 
 var _texture_cache: Dictionary = {}
@@ -148,22 +111,6 @@ func background_for(screen: String) -> Texture2D:
 	var path: String = SCREEN_BG.get(screen, SCREEN_BG["menu"])
 	return _load_texture(path)
 
-
-
-func _paths_for_kind(kind: String) -> Array:
-	match kind:
-		"blue": return NEBULA_BLUE
-		"green": return NEBULA_GREEN
-		"purple": return NEBULA_PURPLE
-		"starfield", "star": return STARFIELDS
-		"any":
-			var all: Array = []
-			all.append_array(NEBULA_BLUE)
-			all.append_array(NEBULA_GREEN)
-			all.append_array(NEBULA_PURPLE)
-			all.append_array(STARFIELDS)
-			return all
-	return []
 
 
 func _load_texture(path: String) -> Texture2D:
@@ -465,7 +412,7 @@ func play_press_ripple(btn: Control) -> void:
 
 
 func _sample_button_color(btn: Control) -> Color:
-	var c: Color = btn.get_theme_color("font_color") if btn.has_theme_color("font_color") else Color(0.9, 0.85, 0.5)
+	var c: Color = btn.get_theme_color("font_color") if btn.has_theme_color("font_color") else PixelStyle.GOLD_L
 	if c.a < 0.1:
 		c = Color(0.9, 0.85, 0.5)
 	return c

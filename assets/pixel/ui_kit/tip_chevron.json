@@ -1,0 +1,25 @@
+{
+  "name": "tip_chevron",
+  "kind": "tip_chevron",
+  "_comment": "候选箭头尖（未采用）：开口 ＞ 形像素描线，2px 折线、端点齐平，下端比上端多伸 2px（小凹口/短杠）。只在 arrow_variants.png 里出现",
+  "size": [
+    12,
+    13
+  ],
+  "thickness": 2,
+  "apex": [
+    11,
+    6
+  ],
+  "upper": [
+    4,
+    1
+  ],
+  "lower": [
+    0,
+    11
+  ],
+  "lit": "GOLD_L",
+  "body": "GOLD",
+  "dark": "GOLD_D"
+}

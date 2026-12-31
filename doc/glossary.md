@@ -10,6 +10,9 @@
 | 涌现 | 效果之间真实发生的组合与连锁反应 | 把"数值算对"、把跳过钩子的直写当成"实现了效果" | [AGENTS.md 涌现原则](../AGENTS.md) |
 | 钩子链路 | 触发 → 预处理 → 执行 → 后处理 → 结算，效果必须整条走完 | 只调最终结算函数、直接改 `hp`/`block`（偷懒红旗） | [AGENTS.md](../AGENTS.md)（钩子名以 `scripts/effects/hook_registry.gd` 为准） |
 | 对拼（clash） | 双方卡牌互指骰子，伤害互相抵消 | 拦截（单向高速指向、改写 target）；"抵消"也不是"没造成伤害" | [decisions.md D-002](../.dsh/shared/decisions.md) |
+| 不参与对拼（NoClash） | 卡牌数据声明的标签：配对时跳过、也不能被拦截 | 和"没伤害/没护甲"混——2026-12-06 起不看效果类型，只看声明 | [battle-rules.md](battle-rules.md) §5.1 / §9 |
+| 不占骰位（NoDice） | 卡牌数据声明的标签：PLAYER_SELECT 直接从手牌打出、立即结算，不占骰子/不参与速度与对拼 | 和"0 费卡"混；它仍然花能量，只是不花骰子 | [battle-rules.md](battle-rules.md) §9 |
+| 掩护（拉怪） | 没有目标（self）的牌速度更高时，把一张低速攻击的目标改到自己骰子再拼点 | 和"拦截"混：拦截是单向攻击打攻击；掩护是 self 牌主动接 | [battle-rules.md](battle-rules.md) §5.1 |
 | 槽位（slot） | 一回合里承载出牌的骰子格，速度骰按槽结算 | 手牌位、角色站位、UI 上的格子 | [decisions.md D-001](../.dsh/shared/decisions.md) |
 | 速度骰 | 每个槽掷 `speed` 个 d6 取最高，决定结算顺序 | 伤害骰；骰子点数不是"资源"，是顺序判据 | [seed-mechanics.md](seed-mechanics.md) §1 |
 | 控顶 | 确定性改写牌堆顶部顺序，零 RNG 消耗 | 洗牌（要掷随机）、抽牌（不掷）——三者别混 | [decisions.md D-012](../.dsh/shared/decisions.md) |

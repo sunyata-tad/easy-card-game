@@ -1,0 +1,12 @@
+{
+	"id": "回血药",
+	"name": "回血药",
+	"description": "占位物品：喝下去会发生什么，等内容阶段再定。",
+	"color": "#E06A72",
+	"stackable": true,
+	"max_stack": 99,
+	"icon": "",
+	"actions": [
+		{"id": "use", "label": "使用", "enabled": false}
+	]
+}

@@ -8,7 +8,9 @@ var start_pos: Vector2 = Vector2.ZERO     ## 箭头起始位置
 var end_pos: Vector2 = Vector2.ZERO       ## 箭头终点位置
 var is_visible: bool = false             ## 是否显示
 var is_dashed: bool = false              ## 虚线模式（范围攻击次要目标）
-var arc_ratio: float = 0.18              ## 弧度比例（控制点偏移量/距离）
+var arc_ratio: float = 0.30              ## 弧度比例（控制点偏移量/距离；2026-12-07 构图下移后加大弧度）
+var head_dir: Vector2 = Vector2.ZERO     ## 箭头头方向覆盖（端口在骰子侧边时指向骰子中心；ZERO=切线）
+var fan_offset: Vector2 = Vector2.ZERO   ## 扇形分道：只加在控制点上（近低远高，和端口同向）
 
 ## 美术参数——默认蓝色（友方）
 var glow_color: Color = Color(0.3, 0.6, 1.0, 0.25)    ## 发光颜色（外层光晕）
@@ -38,14 +40,14 @@ static func _bezier_tangent(t: float, p0: Vector2, p1: Vector2, p2: Vector2) -> 
 		return Vector2.ZERO
 	return tang.normalized()
 
-## 计算抛物线控制点：中点 + 垂直方向偏移
+## 计算抛物线控制点：中点 + 垂直方向偏移 + 扇形分道
 func _compute_control() -> Vector2:
 	var mid := (start_pos + end_pos) * 0.5
 	var diff := end_pos - start_pos
 	var distance := diff.length()
 	if distance < 0.001:
 		return mid
-	return mid + Vector2(0, -distance * arc_ratio)
+	return mid + Vector2(0, -distance * arc_ratio) + fan_offset
 
 ## 采样曲线上所有点
 func _sample_curve(p0: Vector2, p1: Vector2, p2: Vector2) -> PackedVector2Array:

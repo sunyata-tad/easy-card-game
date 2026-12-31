@@ -48,7 +48,7 @@ func _on_kill_enemies_pressed():
 
 ## 遗物按钮：点击弹出持有遗物列表，悬浮查看详细效果（替代直接显示遗物名字）
 func _setup_relic_button():
-	var relic_btn := Button.new()
+	var relic_btn := PixelButton.new()
 	relic_btn.name = "RelicButton"
 	relic_btn.text = "遗物"
 	relic_btn.position = Vector2(120, 10)
@@ -185,14 +185,8 @@ func _on_battle_ended(victory: bool):
 			if not is_test:
 				SaveManager.save_map_state()
 			
-			if endless_layer > 0:
-				if endless_layer % 10 == 0 or additional.get("is_boss", false):
-					# Boss 战后：遗物三选一
-					TransitionManager.transition(GameManager.go_to_relic_reward, null)
-				else:
-					TransitionManager.transition(GameManager.go_to_map.bind(return_map_id, SaveManager.get_cached_map_state()), null)
-			else:
-				TransitionManager.transition(GameManager.go_to_reward.bind(battle_stats), null)
+			# 胜利一律回地图：结算界面已废弃（2026-11-28）；Boss 战后原「遗物三选一」也已删（2026-12-04，见 doc/direction.md）
+			TransitionManager.transition(GameManager.go_to_map.bind(return_map_id, SaveManager.get_cached_map_state()), null)
 		else:
 			_show_victory_screen()
 	else:
@@ -215,7 +209,7 @@ func _show_victory_screen():
 	var victory_label = Label.new()
 	victory_label.text = "战斗胜利!"
 	victory_label.add_theme_font_size_override("font_size", 48)
-	victory_label.add_theme_color_override("font_color", Color.GREEN)
+	victory_label.add_theme_color_override("font_color", PixelStyle.TEXT_SUCCESS)
 	victory_label.set_anchors_preset(Control.PRESET_CENTER)
 	victory_label.position = Vector2(-100, -24)
 	add_child(victory_label)
@@ -234,7 +228,7 @@ func _show_defeat_screen():
 	var defeat_label = Label.new()
 	defeat_label.text = "战斗失败..."
 	defeat_label.add_theme_font_size_override("font_size", 48)
-	defeat_label.add_theme_color_override("font_color", Color.RED)
+	defeat_label.add_theme_color_override("font_color", PixelStyle.TEXT_DANGER)
 	defeat_label.set_anchors_preset(Control.PRESET_CENTER)
 	defeat_label.position = Vector2(-120, -24)
 	add_child(defeat_label)

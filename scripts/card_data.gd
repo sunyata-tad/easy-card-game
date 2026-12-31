@@ -7,15 +7,16 @@ class_name CardData
 var id: String              ## 卡牌唯一 id，如 "斩击"
 var name: String            ## 显示名称
 var type: String            ## 类型："attack"（攻击）、"skill"（技能）、"power"（能力）
+var effect_kind: String = "attack"  ## 生效类型：attack（会造成伤害）/ defense（纯防御、不攻击）/ support（其余）
 var description: String     ## 描述文本（可包含 {key} 占位符）
-var rarity: String          ## 稀有度："basic"、"common"、"uncommon"、"rare"、"epic"
+var rarity: String          ## 稀有度："basic"、"common"、"rare"、"epic"、"unique"
 var target_type: String     ## 目标类型："self"、"single_enemy"、"single_ally"、"all_enemies" 等
 var effects: Array          ## 效果列表，每个元素是 Dictionary
 var is_upgraded: bool = false  ## 是否已升级
 var tags: Array = []           ## 标签列表（用于卡牌效果检索，如 "蓄力流"）
 var treated_as: Array = []     ## 视为标签（"视为某标签"但不真正拥有该标签）
 var play_condition: Dictionary = {}  ## 出牌条件（如 {"type": "hp_below_percent", "value": 10}），不满足不可打出
-var art: String = ""              ## 美术资源路径（res://art_assets/pixel/xxx.png）
+var art: String = ""              ## 美术资源路径（assets/cards/ 下；文件不存在时 card_ui 隐藏立绘）
 var cost: int = 0                 ## 能量消耗（0=免费）
 
 ## 构造函数：从 JSON 数据创建卡牌，upgraded=true 时读取 upgrade 字段
@@ -35,6 +36,7 @@ func _init(data: Dictionary, upgraded: bool = false):
 		effects = data.get("effects", [])
 
 	type = data.get("type", "attack")
+	effect_kind = str(data.get("effect_kind", "attack"))
 	rarity = data.get("rarity", "common")
 	target_type = data.get("target_type", "single_enemy")
 	tags = data.get("tags", [])
@@ -78,6 +80,7 @@ func duplicate() -> CardData:
 		"id": id,
 		"name": name,
 		"type": type,
+		"effect_kind": effect_kind,
 		"description": description,
 		"rarity": rarity,
 		"target_type": target_type,
@@ -118,4 +121,16 @@ func has_all_tags(check_tags: Array) -> bool:
 		if not has_tag(tag):
 			return false
 	return true
+
+## 是否声明"不参与对拼"（数据标签 NoClash；卡面/详情显示「不参与对拼」）
+func is_no_clash() -> bool:
+	return has_tag("NoClash")
+
+## 是否"不占骰位"（数据标签 NoDice；直接从手牌打出、立即结算）——引擎用，不显示在卡面
+func is_no_dice() -> bool:
+	return has_tag("NoDice")
+
+## 是否纯防御卡（数据声明 effect_kind == "defense"）：参与对拼时"先打出防御卡、再单方面结算攻击"
+func is_defense_card() -> bool:
+	return effect_kind == "defense"
 

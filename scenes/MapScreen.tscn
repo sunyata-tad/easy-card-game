@@ -1,4 +1,4 @@
-[gd_scene load_steps=3 format=3 uid="uid://map_screen_scene"]
+[gd_scene load_steps=2 format=3 uid="uid://map_screen_scene"]
 
 [ext_resource type="Script" path="res://scripts/map_screen.gd" id="1_script"]
 
@@ -16,160 +16,164 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_script")
 
-[node name="MainVBox" type="VBoxContainer" parent="."]
+[node name="Header" type="HBoxContainer" parent="."]
 layout_mode = 3
-anchors_preset = 15
 anchor_right = 1.0
-anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 4.0
+offset_right = -12.0
+offset_bottom = 44.0
 grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/separation = 2
-
-[node name="TopSection" type="VBoxContainer" parent="MainVBox"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 130)
-size_flags_horizontal = 1
-size_flags_vertical = 4
-
-[node name="Header" type="HBoxContainer" parent="MainVBox/TopSection"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 32)
-size_flags_horizontal = 1
-size_flags_vertical = 4
 theme_override_constants/separation = 10
 
-[node name="StatusButton" type="Button" parent="MainVBox/TopSection/Header"]
+[node name="StatusButton" type="Button" parent="Header"]
 layout_mode = 2
-custom_minimum_size = Vector2(88, 34)
+custom_minimum_size = Vector2(88, 32)
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 12
 text = "状态"
 
-[node name="RelicButton" type="Button" parent="MainVBox/TopSection/Header"]
+[node name="RelicButton" type="Button" parent="Header"]
 layout_mode = 2
-custom_minimum_size = Vector2(88, 34)
+custom_minimum_size = Vector2(88, 32)
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 12
 text = "遗物"
 
-[node name="SpacerLeft" type="Control" parent="MainVBox/TopSection/Header"]
+[node name="SpacerLeft" type="Control" parent="Header"]
 layout_mode = 2
 size_flags_horizontal = 3
+mouse_filter = 2
 
-[node name="LocationLabel" type="Label" parent="MainVBox/TopSection/Header"]
+[node name="LocationLabel" type="Label" parent="Header"]
 layout_mode = 2
-custom_minimum_size = Vector2(200, 34)
+custom_minimum_size = Vector2(220, 32)
+size_flags_vertical = 4
 horizontal_alignment = 1
-theme_override_font_sizes/font_size = 20
-text = "地点名称"
-
-[node name="SpacerRight" type="Control" parent="MainVBox/TopSection/Header"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="SettingsButton" type="Button" parent="MainVBox/TopSection/Header"]
-layout_mode = 2
-custom_minimum_size = Vector2(88, 34)
-text = "设置"
-
-[node name="OverviewButton" type="Button" parent="MainVBox/TopSection/Header"]
-layout_mode = 2
-custom_minimum_size = Vector2(88, 34)
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
 text = "地图"
 
-[node name="InfoContainer" type="VBoxContainer" parent="MainVBox/TopSection"]
+[node name="SpacerRight" type="Control" parent="Header"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 95)
-size_flags_horizontal = 1
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="SettingsButton" type="Button" parent="Header"]
+layout_mode = 2
+custom_minimum_size = Vector2(88, 32)
 size_flags_vertical = 4
-theme_override_constants/separation = 5
+theme_override_font_sizes/font_size = 12
+text = "设置"
 
-[node name="LocationInfoPanel" type="VBoxContainer" parent="MainVBox/TopSection/InfoContainer"]
+[node name="OverviewButton" type="Button" parent="Header"]
 layout_mode = 2
-size_flags_horizontal = 1
-theme_override_constants/separation = 5
-
-[node name="DescriptionLabel" type="Label" parent="MainVBox/TopSection/InfoContainer/LocationInfoPanel"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 60)
-size_flags_vertical = 3
-autowrap_mode = 2
-text = "地点介绍..."
-
-[node name="InteractionPanel" type="VBoxContainer" parent="MainVBox/TopSection/InfoContainer"]
-layout_mode = 2
-size_flags_horizontal = 1
-visible = false
-
-[node name="MapSection" type="Control" parent="MainVBox"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 280)
-size_flags_horizontal = 1
+custom_minimum_size = Vector2(88, 32)
 size_flags_vertical = 4
+theme_override_font_sizes/font_size = 12
+text = "地图"
 
-[node name="MapBg" type="ColorRect" parent="MainVBox/MapSection"]
+[node name="InfoPanel" type="Control" parent="."]
 layout_mode = 3
+anchor_right = 1.0
+offset_left = 40.0
+offset_top = 44.0
+offset_right = -40.0
+offset_bottom = 196.0
+grow_horizontal = 2
+clip_contents = true
+
+[node name="InfoVBox" type="VBoxContainer" parent="InfoPanel"]
+layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.04, 0.05, 0.1, 0.72)
+theme_override_constants/separation = 4
 
-[node name="NodeContainer" type="Control" parent="MainVBox/MapSection"]
+[node name="NameRow" type="HBoxContainer" parent="InfoPanel/InfoVBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 28)
+
+[node name="LocationNameLabel" type="Label" parent="InfoPanel/InfoVBox/NameRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 24
+text = "塔门"
+
+[node name="DescScroll" type="ScrollContainer" parent="InfoPanel/InfoVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 2
+
+[node name="DescriptionLabel" type="Label" parent="InfoPanel/InfoVBox/DescScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "地点介绍..."
+
+[node name="LinksRow" type="HBoxContainer" parent="InfoPanel/InfoVBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 32)
+theme_override_constants/separation = 10
+
+[node name="LinksHeader" type="Label" parent="InfoPanel/InfoVBox/LinksRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(64, 0)
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 12
+text = "这里有："
+
+[node name="InteractablesContainer" type="HBoxContainer" parent="InfoPanel/InfoVBox/LinksRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 8
+
+[node name="MapStage" type="Control" parent="."]
 layout_mode = 3
-anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_top = 196.0
 grow_horizontal = 2
 grow_vertical = 2
 clip_contents = true
 
-[node name="InteractablesSection" type="VBoxContainer" parent="MainVBox"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 70)
-size_flags_horizontal = 1
-size_flags_vertical = 4
-
-[node name="InteractablesHeader" type="Label" parent="MainVBox/InteractablesSection"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 20)
-size_flags_horizontal = 1
-theme_override_font_sizes/font_size = 14
-text = "这里有："
-
-[node name="InteractablesContainer" type="HBoxContainer" parent="MainVBox/InteractablesSection"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 40)
-size_flags_horizontal = 1
-theme_override_constants/separation = 10
-
-[node name="LogSection" type="VBoxContainer" parent="MainVBox"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 120)
-size_flags_horizontal = 1
-size_flags_vertical = 4
-
-[node name="LogBg" type="ColorRect" parent="MainVBox/LogSection"]
-layout_mode = 3
-anchors_preset = 12
+[node name="NodeContainer" type="Control" parent="MapStage"]
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
-anchor_top = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.05, 0.06, 0.11, 0.78)
+mouse_filter = 2
 
-[node name="LogHeader" type="Label" parent="MainVBox/LogSection"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 22)
-size_flags_horizontal = 1
-theme_override_font_sizes/font_size = 14
-text = "探索日志"
+[node name="LogPanel" type="Panel" parent="."]
+layout_mode = 3
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = -136.0
+offset_right = 492.0
+offset_bottom = -10.0
+grow_vertical = 0
 
-[node name="LogScroll" type="ScrollContainer" parent="MainVBox/LogSection"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 90)
-size_flags_horizontal = 1
-size_flags_vertical = 3
+[node name="LogScroll" type="ScrollContainer" parent="LogPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 8.0
+offset_right = -12.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 0
 
-[node name="LogContainer" type="VBoxContainer" parent="MainVBox/LogSection/LogScroll"]
+[node name="LogContainer" type="VBoxContainer" parent="LogPanel/LogScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
@@ -192,4 +196,6 @@ offset_left = 20.0
 offset_top = 12.0
 offset_right = -20.0
 offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_constants/separation = 8

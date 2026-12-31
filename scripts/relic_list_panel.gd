@@ -16,7 +16,7 @@ func setup(relics: Array) -> void:
 		detail_label.text = "当前没有遗物。"
 		var empty := Label.new()
 		empty.text = "（无）"
-		empty.add_theme_color_override("font_color", Color(0.62, 0.62, 0.75))
+		empty.add_theme_color_override("font_color", PixelStyle.TEXT_SECONDARY)
 		list_container.add_child(empty)
 		return
 	for relic in relics:

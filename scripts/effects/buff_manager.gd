@@ -7,10 +7,19 @@
 ## - const 的值在脚本加载时确定，不可变（类似 Java 的 static final / Python 的模块级常量）
 class_name BuffManager
 
+## 效果注册表（headless 下 class_name 类缓存可能没刷新，按项目惯例用 preload 引用）
+const BuffEffectsScript := preload("res://scripts/effects/buff_effects.gd")
+## 伤害来源三态：残像只认单位来源（中毒/tick 的 source_kind != "unit"）
+const DamageSource := preload("res://scripts/effects/damage_source.gd")
+
 ## 当前持有的所有 buff 列表
 var buffs: Array = []
 ## 关联的钩子链，用于将 buff 效果注入攻击计算流程
 var hook_chain: HookChain = null
+## 战斗上下文（流程级效果要用敌方/状态机；由 BattleController 注入，见 doc/passives.md §8.6）
+var battle_controller = null
+## 流程级钩子链（BattleController.hook_chain）：数据声明里属于流程钩子的条目注册到这里
+var flow_hook_chain: HookChain = null
 
 ## 钩子名称统一引用 HookRegistry（唯一来源，勿在此重复定义）
 ## 完整钩子列表（名字 + 注释）见 scripts/effects/hook_registry.gd
@@ -28,9 +37,8 @@ signal buffs_changed()               ## 任何 buff 变化时触发
 ## 这些 buff 重复施加时会延长持续时间而不是增加层数
 var DURATION_STACK_BUFFS: Array = ["weak", "vulnerable"]
 
-## 来源标注回调列表：[{buff_id, generator}]
-## generator 接收 (has_damage, has_block, is_source) 返回标注文本或 null
-var _source_annotations: Array = []
+## 数据声明的 hooks 注册记录：buff_id -> [[hook_name, hook_id], ...]（注销时按它摘）
+var _dynamic_hook_ids: Dictionary = {}
 
 ## buff 来源标注配置缓存（从 buffs.json 加载，数据驱动）
 static var _buff_source_configs: Dictionary = {}
@@ -57,65 +65,112 @@ func _hook_id(buff_id: String, suffix: String = "") -> String:
 
 ## 根据 buff 类型在 HookChain 中注册对应的攻击计算回调
 ## 各个 buff 的计算阶段和公式在这里定义
-## 来源标注从 buffs.json 的 source_annotation 字段数据驱动加载（见 _register_source_annotation_from_json）
+## 钩子日志的"生效效果"文本从 buffs.json 的 source_annotation.text 取（见 effect_text_for）
 func _register_buff_hook(buff: BuffData) -> void:
 	if hook_chain == null: return
+	var owner := _owner_of(buff)
+	# ① 数据声明的 hooks 先注册（新 buff / 被动走这条；见 doc/passives.md §8）
+	_register_declared_hooks(buff, owner)
+	# ② 再走现有 if 链（现有 6 个 buff 行为不变；两边都有就都注册）
 	match buff.id:
 		"strength":
-			hook_chain.register(HookRegistry.HOOK_CALC_ADD, func(v, _c): return v + buff.stacks, 10, _hook_id("strength"))
+			hook_chain.register(HookRegistry.HOOK_CALC_ADD, func(v, _c): return v + buff.stacks, 10, _hook_id("strength"), owner)
 		"weak":
-			hook_chain.register(HookRegistry.HOOK_CALC_FINAL, func(v, _c): return maxi(1, int(v * 0.75)), 20, _hook_id("weak"))
+			hook_chain.register(HookRegistry.HOOK_CALC_FINAL, func(v, _c): return maxi(1, int(v * 0.75)), 20, _hook_id("weak"), owner)
 		"vulnerable":
-			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_TAKEN, func(v, _c): return maxi(1, int(v * 1.5)), 20, _hook_id("vulnerable"))
+			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_TAKEN, func(v, _c): return maxi(1, int(v * 1.5)), 20, _hook_id("vulnerable"), owner)
 		"ignore_block":
-			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_START, func(v, c): c["ignore_block"] = true; return v, 50, _hook_id("ignore_block"))
+			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_START, func(v, c): c["ignore_block"] = true; return v, 50, _hook_id("ignore_block"), owner)
 		"no_discard":
-			hook_chain.register(HookRegistry.HOOK_CHECK_DISCARD, func(v, c): c["block_discard"] = true; return v, 100, _hook_id("no_discard"))
+			hook_chain.register(HookRegistry.HOOK_CHECK_DISCARD, func(v, c): c["block_discard"] = true; return v, 100, _hook_id("no_discard"), owner)
 		"after_image":
-			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, func(v, c): c["max_hp_reduction"] = v; return v, 10, _hook_id("after_image"))
+			# 残像只认"单位来源"的伤害：中毒/tick（source_kind != "unit"）不降最大生命
+			hook_chain.register(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, func(v, c):
+				if not DamageSource.ctx_has_unit_source(c):
+					return v
+				c["max_hp_reduction"] = v
+				return v, 10, _hook_id("after_image"), owner)
 		"thin_burial":
-			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_HIT, func(v, c): c["prevent_target_death"] = true; return v, 60, _hook_id("thin_burial"))
+			hook_chain.register(HookRegistry.HOOK_ON_ATTACK_HIT, func(v, c): c["prevent_target_death"] = true; return v, 60, _hook_id("thin_burial"), owner)
 
-## 从 buffs.json 的 source_annotation 配置生成来源标注回调（数据驱动）
-## 配置字段：text（模板，{stacks} 替换层数）、is_source/is_target（作用方）、requires_damage/requires_block（需要伤害/格挡）、requires_nonzero_stacks
-func _register_source_annotation_from_json(buff: BuffData) -> void:
+## 钩子日志用的"生效效果"一句话：优先 buffs.json 的 source_annotation.text（数据驱动），
+## 没有就用 description 的第一句；{stacks} 已替换，去换行，最长 24 字。
+static func effect_text_for(buff: BuffData) -> String:
+	if buff == null:
+		return ""
 	_load_source_configs()
 	var cfg = _buff_source_configs.get(buff.id, {})
-	if cfg.is_empty():
-		return
-	var text_template: String = cfg.get("text", "")
-	var need_source: bool = cfg.get("is_source", false)
-	var need_target: bool = cfg.get("is_target", false)
-	var req_damage: bool = cfg.get("requires_damage", false)
-	var req_block: bool = cfg.get("requires_block", false)
-	var req_nonzero: bool = cfg.get("requires_nonzero_stacks", false)
-	var bid := buff.id
-	var bref := buff
-	_source_annotations.append({"buff_id": bid, "generator": func(has_dmg, has_blk, is_src):
-		if need_source and not is_src: return null
-		if need_target and is_src: return null
-		if req_damage and not has_dmg: return null
-		if req_block and not has_blk: return null
-		if req_nonzero and bref.stacks == 0: return null
-		return text_template.replace("{stacks}", str(bref.stacks))
-	})
+	var text: String = ""
+	if cfg is Dictionary:
+		text = str(cfg.get("text", ""))
+	if text.is_empty() or text == buff.name:
+		text = buff.description
+	text = text.replace("{stacks}", str(buff.stacks)).replace("\n", " ").strip_edges()
+	var cut := text.find("。")
+	if cut > 0:
+		text = text.substr(0, cut)
+	if text.length() > 24:
+		text = text.substr(0, 23) + "…"
+	return text
 
-## 获取所有来源标注：遍历已注册的标注回调，调用 generator 生成标注文本
-func get_source_annotations(has_damage: bool, has_block: bool, is_source: bool) -> Array:
-	var result: Array = []
-	for ann in _source_annotations:
-		var buff = get_buff_by_id(ann.buff_id)
-		if buff == null:
+## 注册钩子时带上的来源信息（本次结算的钩子调用面板显示用）
+## effect_fn 在记录时再取，层数变化（力量叠层）也会显示当前值
+func _owner_of(buff: BuffData) -> Dictionary:
+	return {
+		"label": buff.name,
+		"kind": "passive" if buff.permanent else "buff",
+		"effect_fn": func() -> String: return effect_text_for(buff),
+	}
+
+## 注册 buff.hooks 里声明的效果（数据驱动）：{hook, effect, priority, params}
+## 注册记录存进 _dynamic_hook_ids，注销时按它逐条摘
+func _register_declared_hooks(buff: BuffData, owner: Dictionary = {}) -> void:
+	if buff.hooks.is_empty():
+		return
+	var registered: Array = []
+	for entry in buff.hooks:
+		if not (entry is Dictionary):
+			push_warning("BuffManager: buff '%s' 的 hooks 条目不是对象：%s" % [buff.id, str(entry)])
 			continue
-		var text = ann.generator.call(has_damage, has_block, is_source)
-		if text != null:
-			result.append("%s：%s" % [buff.name, text])
-	return result
+		var hook_name := str(entry.get("hook", ""))
+		var effect_name := str(entry.get("effect", ""))
+		if hook_name.is_empty() or effect_name.is_empty():
+			push_warning("BuffManager: buff '%s' 的 hooks 条目缺 hook/effect：%s" % [buff.id, str(entry)])
+			continue
+		var cb: Callable = BuffEffectsScript.build(effect_name, entry.get("params", {}), self, buff)
+		if not cb.is_valid():
+			continue
+		# 流程钩子（抽牌数/牌组耗尽/胜利等）挂在 BattleController.hook_chain 上；单位钩子挂在本 Manager 的链上
+		var is_flow := HookRegistry.is_flow_hook(hook_name)
+		var target_chain: HookChain = flow_hook_chain if is_flow else hook_chain
+		if target_chain == null:
+			push_warning("BuffManager: buff '%s' 的 hook '%s' 找不到目标链（is_flow=%s），跳过" % [
+				buff.id, hook_name, str(is_flow)])
+			continue
+		var hook_id := _hook_id(buff.id, effect_name)
+		# 数据里可以给单条 hook 一个显示标签（label）：同一个被动有多个钩子时，
+		# 钩子日志里才不会出现两行一模一样的"来源：同一句描述"
+		var hook_owner: Dictionary = owner
+		var hook_label := str(entry.get("label", ""))
+		if not hook_label.is_empty():
+			hook_owner = owner.duplicate()
+			hook_owner["effect"] = hook_label
+			hook_owner.erase("effect_fn")
+		target_chain.register(hook_name, cb, int(entry.get("priority", 0)), hook_id, hook_owner)
+		registered.append([hook_name, hook_id, is_flow])
+	if not registered.is_empty():
+		_dynamic_hook_ids[buff.id] = registered
 
 ## 注销指定 buff 在所有钩子阶段注册的回调
 ## 不知道 buff 注册了哪个阶段，所以一次性注销所有可能的阶段（多余的 unregister 会安全忽略）
 func _unregister_buff_hook(buff_id: String) -> void:
 	if hook_chain == null: return
+	# 先摘掉数据声明的 hooks（按注册时记下的 hook/id/链 对）
+	for entry in _dynamic_hook_ids.get(buff_id, []):
+		var chain: HookChain = flow_hook_chain if bool(entry[2]) else hook_chain
+		if chain != null:
+			chain.unregister(entry[0], entry[1])
+	_dynamic_hook_ids.erase(buff_id)
 	hook_chain.unregister(HookRegistry.HOOK_CALC_BASE, _hook_id(buff_id))
 	hook_chain.unregister(HookRegistry.HOOK_CALC_ADD, _hook_id(buff_id))
 
@@ -128,7 +183,6 @@ func _unregister_buff_hook(buff_id: String) -> void:
 	hook_chain.unregister(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, _hook_id(buff_id))
 	hook_chain.unregister(HookRegistry.HOOK_ON_BLOCKED, _hook_id(buff_id))
 	hook_chain.unregister(HookRegistry.HOOK_CALC_BLOCK, _hook_id(buff_id))
-	_source_annotations = _source_annotations.filter(func(ann): return ann.buff_id != buff_id)
 
 ## 应用一个 buff 到当前单位
 ## 已有同类型 buff 时：DURATION_STACK_BUFFS 类型的叠加持续时间，其他类型叠加层数
@@ -146,7 +200,6 @@ func apply_buff(buff: BuffData) -> void:
 	else:
 		# 新的 buff：先深拷贝一份再存储，避免外部修改影响内部状态
 		var new_buff = buff.duplicate(); buffs.append(new_buff); _register_buff_hook(new_buff)
-		_register_source_annotation_from_json(new_buff)
 	buff_applied.emit(buff); buffs_changed.emit()
 
 ## 移除指定 buff
@@ -183,6 +236,9 @@ func tick_buffs(timing: String) -> Array:
 func decrease_durations() -> void:
 	var expired: Array = []
 	for buff in buffs:
+		# 常驻（被动）：不衰减、不层数衰减、不到期（doc/passives.md §8）
+		if buff.permanent:
+			continue
 		buff.decrease_duration()
 		# 处理层数衰减：固定值衰减或百分比衰减
 		if buff.stack_decay.has("on_turn_end"): buff.remove_stacks(buff.stack_decay["on_turn_end"])
@@ -194,6 +250,9 @@ func decrease_durations() -> void:
 ## 移除标记为"回合结束时移除"的 buff（trigger_timing == "on_turn_end_remove"）
 func remove_at_turn_end() -> void:
 	var to_remove: Array = []
-	for buff in buffs: if buff.trigger_timing == "on_turn_end_remove": to_remove.append(buff)
+	for buff in buffs:
+		# 常驻（被动）不受"回合结束移除"影响
+		if buff.trigger_timing == "on_turn_end_remove" and not buff.permanent:
+			to_remove.append(buff)
 	for buff in to_remove: _unregister_buff_hook(buff.id); buffs.erase(buff); buff_expired.emit(buff)
 	if to_remove.size() > 0: buffs_changed.emit()

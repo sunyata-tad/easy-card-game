@@ -112,6 +112,15 @@
 				"is_source": true,
 				"requires_damage": true
 			}
+		},
+		"swift": {
+			"name": "迅捷",
+			"symbol": "迅",
+			"color": "#66CCFF",
+			"description": "下回合所有骰子速度 +{stacks}",
+			"buff_type": "buff",
+			"apply_mode": "next_turn",
+			"modifier_formula": null
 		}
 	}
 }

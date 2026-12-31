@@ -18,6 +18,7 @@
 			"value": 1
 		}
 	],
-	"art": "res://art_assets/pixel/card_piming.png",
-	"cost": 0
+	"art": "res://assets/cards/card_批命_art.png",
+	"cost": 0,
+	"effect_kind": "support"
 }

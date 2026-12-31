@@ -1,0 +1,88 @@
+{
+  "name": "button_primary",
+  "kind": "button",
+  "_comment": "主按钮 80x20 设计像素（=160x40 屏幕）。面 3 阶：顶 2px 亮阶 FACE_L / 主体 FACE / 底 2px 暗阶 PANEL；描边亮 GOLD_L(2px) + 侧暗 GOLD_D；底部 2px INK 厚度",
+  "size": [
+    80,
+    20
+  ],
+  "inset": 1,
+  "thickness": 2,
+  "top": [
+    [
+      1,
+      "GOLD_L"
+    ]
+  ],
+  "bottom": [
+    [
+      1,
+      "GOLD_D"
+    ]
+  ],
+  "face": "FACE",
+  "face_light": "FACE_L",
+  "face_light_rows": 2,
+  "face_dark": "PANEL",
+  "face_dark_rows": 2,
+  "sides": "GOLD_D",
+  "states": {
+    "normal": {},
+    "hover": {
+      "top": [
+        [
+          2,
+          "GOLD_L"
+        ]
+      ],
+      "face_light_rows": 4,
+      "sides": "GOLD"
+    },
+    "pressed": {
+      "dy": 1,
+      "thickness": 0,
+      "top": [
+        [
+          1,
+          "INK"
+        ],
+        [
+          1,
+          "GOLD_D"
+        ]
+      ],
+      "face": "FACE",
+      "face_light": "FACE",
+      "face_light_rows": 0,
+      "face_dark": "PANEL",
+      "face_dark_rows": 4,
+      "sides": "GOLD_D",
+      "bottom": [
+        [
+          1,
+          "GOLD_D"
+        ]
+      ]
+    },
+    "disabled": {
+      "top": [
+        [
+          1,
+          "GOLD_D"
+        ]
+      ],
+      "face": "INK",
+      "face_light": "PANEL",
+      "face_light_rows": 2,
+      "face_dark": "INK",
+      "face_dark_rows": 2,
+      "sides": "GOLD_D",
+      "bottom": [
+        [
+          1,
+          "GOLD_D"
+        ]
+      ]
+    }
+  }
+}

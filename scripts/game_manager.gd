@@ -16,7 +16,6 @@ enum GameScene {
 	PRE_BATTLE_SELECT, ## 战斗前选卡
 	BATTLE,            ## 战斗
 	REWARD,            ## 奖励
-	RELIC_REWARD,      ## 遗物奖励（Boss 战后三选一）
 	GAME_OVER          ## 游戏结束
 }
 
@@ -28,9 +27,7 @@ const SCENES := {
 	GameScene.MAP: "res://scenes/MapScreen.tscn",
 	GameScene.PRE_BATTLE_SELECT: "res://scenes/PreBattleCardSelect.tscn",
 	GameScene.BATTLE: "res://scenes/BattleScene.tscn",
-	GameScene.REWARD: "res://scenes/RewardScreen.tscn",
-	GameScene.RELIC_REWARD: "res://scenes/RelicRewardScreen.tscn",
-	GameScene.GAME_OVER: "res://scenes/GameOverScreen.tscn"
+	GameScene.GAME_OVER: "res://scenes/GameOverScreen.tscn",
 }
 
 var current_scene: Node = null          ## 当前活跃的场景节点
@@ -126,7 +123,6 @@ func go_to_endless_map(map_state: Dictionary = {}) -> void:
 ## 测试地图：预设测试楼层（普通战斗/精英战斗/Boss/战斗后层），不使用存档
 func go_to_test_map() -> void:
 	GameData.initialize_new_run()
-	GameData.player_strength = 5
 
 	var card_db = GameData.card_database
 	GameData.player_deck = card_db.create_deck([
@@ -168,14 +164,13 @@ func go_to_pre_battle_select(enemies: Array = [], test_mode: bool = false) -> vo
 	change_scene(GameScene.PRE_BATTLE_SELECT, data)
 
 
+## [遗留] 奖励界面已清理（2026-11-28），胜利走 go_to_map。保留空实现避免调用点崩。
+## 真要做奖励界面时：新建场景 → 在这里接回来。
 func go_to_reward(battle_stats: Dictionary = {}) -> void:
-	var data: Dictionary = {"battle_stats": battle_stats}
-	change_scene(GameScene.REWARD, data)
+	push_warning("[GameManager] go_to_reward 已停用（胜利改为直接回地图），忽略 battle_stats=%s" % str(battle_stats))
 
-## 遗物奖励（Boss 战后三选一）
-func go_to_relic_reward() -> void:
-	change_scene(GameScene.RELIC_REWARD)
 
+## 失败结算界面（活的）
 func go_to_game_over(stats: Dictionary = {}) -> void:
 	var data = {"stats": stats}
 	change_scene(GameScene.GAME_OVER, data)

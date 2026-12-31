@@ -1,0 +1,9 @@
+{
+  "name": "press_ring",
+  "kind": "press_ring",
+  "_comment": "按下扩散环（动效样板）。4 帧方形环，外径 4/8/12/16 dw（=8/16/24/32 屏幕像素），环宽 1 dw；第 3 帧起换暗金；无透明渐变、无圆角",
+  "frames": [4, 8, 12, 16],
+  "thickness": 1,
+  "colors": ["GOLD_L", "GOLD", "GOLD_D", "GOLD_D"],
+  "frame_ms": 50
+}

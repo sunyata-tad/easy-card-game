@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- arrow_tip：朝右箭头尖。白图，颜色靠 modulate。
+       24px 网格内缩 4px padding；2px 描边、圆角端头/接点。
+       光源左上：描边沿左上->右下从 1.0 淡到 0.62。 -->
+  <defs>
+    <linearGradient id="lit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.85"/>
+    </linearGradient>
+  </defs>
+  <path d="M10 8.5 L22.5 16 L10 23.5"
+        fill="none" stroke="url(#lit)" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

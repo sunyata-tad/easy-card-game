@@ -17,5 +17,6 @@
 			"value": 14
 		}
 	],
-	"art": ""
+	"art": "res://assets/cards/card_铁壁_art.png",
+	"effect_kind": "defense"
 }

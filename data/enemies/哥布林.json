@@ -6,7 +6,8 @@
     "energy": 2,
     "energy_regen": 1,
     "slots": 1,
-    "speed": 2,
+    "speed_min": 3,
+    "speed_max": 5,
 
     "description": "弱小但敏捷的哥布林，双槽高速出牌",
     "art": ""

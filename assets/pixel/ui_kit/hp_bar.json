@@ -1,0 +1,11 @@
+{
+  "name": "hp_bar",
+  "kind": "hp_bar",
+  "_comment": "血条 120x7 设计像素（=240x14 屏幕）。外框 1px INK、填充 BLOOD、每 10% 一道 1px INK 刻痕、底部 1px INK 阴影",
+  "size": [120, 7],
+  "frame": "INK",
+  "fill": "BLOOD",
+  "notch": "INK",
+  "notch_every": 12,
+  "bottom_shadow": 1
+}

@@ -17,5 +17,6 @@
 			"value": 26
 		}
 	],
-	"art": ""
+	"art": "res://assets/cards/card_烈斩_art.png",
+	"effect_kind": "attack"
 }

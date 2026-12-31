@@ -396,6 +396,10 @@ func _normal_move(direction: Direction) -> bool:
 	return true
 
 func _endless_move(direction: Direction) -> bool:
+	## 左右占位房：不换层，只换当前地点
+	var side: String = DIRECTION_NAMES.get(direction, "")
+	if side == "east" or side == "west":
+		return _endless_move_side(side)
 	## 用 current_layer 字段作为层数计数（不依赖楼层 id 命名，支持后续非顺序命名）
 	var current_layer_num = current_layer
 	var target_layer = current_layer_num
@@ -432,6 +436,10 @@ func _endless_move(direction: Direction) -> bool:
 
 func can_move_to(direction: Direction) -> bool:
 	if endless_mode:
+		var dn: String = DIRECTION_NAMES.get(direction, "")
+		if dn == "east" or dn == "west":
+			var cur0 = _endless_nodes.get(map_state.current_location_id, {})
+			return cur0.get("connections", {}).has(dn)
 		if direction == Direction.NORTH:
 			if current_layer == 0:
 				return true
@@ -464,6 +472,120 @@ func get_location_grid() -> Array:
 		return _endless_get_grid()
 	return _normal_get_grid()
 
+## 主视图连线唯一数据源：当前 3×3 窗口里**真实存在**的连接（两端 id）。
+## 无尽：中心 ↔ 每个 has_connection 的格子（网格本身就是按 connections 造出来的，北向未生成也算"可走"）。
+## 普通地图：9 格里任意两格，只要数据 connections 互指（支持邻格之间的拐角连接）。
+func get_link_pairs() -> Array:
+	var grid := get_location_grid()
+	var pairs: Array = []
+	if endless_mode:
+		var center_id := map_state.current_location_id
+		if center_id.is_empty():
+			return pairs
+		for i in grid.size():
+			var lid := str(grid[i].get("id", ""))
+			if i == 4 or lid.is_empty():
+				continue
+			if bool(grid[i].get("has_connection", false)):
+				pairs.append([center_id, lid])
+		return pairs
+	for i in grid.size():
+		var a := str(grid[i].get("id", ""))
+		if a.is_empty():
+			continue
+		for j in range(i + 1, grid.size()):
+			var b := str(grid[j].get("id", ""))
+			if b.is_empty():
+				continue
+			if _locations_connected(a, b):
+				pairs.append([a, b])
+	return pairs
+
+func _locations_connected(a: String, b: String) -> bool:
+	var la: Dictionary = map_database.get_location(map_state.current_map_id, a)
+	var ca: Dictionary = la.get("connections", {})
+	for d in ca:
+		if str(ca[d]) == b:
+			return true
+	var lb: Dictionary = map_database.get_location(map_state.current_map_id, b)
+	var cb: Dictionary = lb.get("connections", {})
+	for d in cb:
+		if str(cb[d]) == a:
+			return true
+	return false
+
+## 层 → 显示用的类型标签（"第 1 层 · 战斗" 的后半段）
+func layer_type_label(layer: int) -> String:
+	if layer <= 0:
+		return "营地"
+	if is_boss_layer(layer):
+		return "Boss"
+	match _determine_layer_type(layer):
+		EndlessLayerType.CHEST: return "宝箱"
+		EndlessLayerType.ELITE: return "精英"
+		EndlessLayerType.EVENT: return "事件"
+		_: return "战斗"
+
+## 层 → 图标用的类型键（对应 assets/map/icon_<kind>.png）
+func layer_type_key(layer: int) -> String:
+	if layer <= 0:
+		return "camp"
+	if is_boss_layer(layer):
+		return "boss"
+	match _determine_layer_type(layer):
+		EndlessLayerType.CHEST: return "chest"
+		EndlessLayerType.ELITE: return "elite"
+		EndlessLayerType.EVENT: return "event"
+		_: return "battle"
+
+## 左右占位房：第 1 层 + 所有 5 的倍数层（5/10/15…）在 E/W 各放一个占位房间
+## 扩展点：以后这两格可以放别的（事件/宝箱），现在只有"什么都没有"
+func side_rooms_enabled(layer: int) -> bool:
+	return layer > 0 and (layer == 1 or layer % 5 == 0)
+
+## 给当前层补上左右占位房，并把中心 ↔ 左右的连接接上（两边之间不连）
+func _ensure_side_rooms(layer: int) -> void:
+	if not side_rooms_enabled(layer):
+		return
+	var cur_id = map_state.current_location_id
+	var cur = _endless_nodes.get(cur_id, {})
+	if cur.is_empty() or str(cur.get("type", "")) == "placeholder":
+		return
+	for side in ["east", "west"]:
+		var rid: String = "layer_%d_%s" % [layer, side[0]]
+		if not _endless_nodes.has(rid):
+			_endless_nodes[rid] = {
+				"id": rid,
+				"layer": layer,
+				"type": "placeholder",
+				"name": "占位房",
+				"description": "",
+				"connections": {},
+				"interactables": [],
+				"enemy_ids": [],
+			}
+		cur["connections"][side] = rid
+		var back := "west" if side == "east" else "east"
+		_endless_nodes[rid]["connections"][back] = cur_id
+
+## 走左右占位房：不换层，只换当前地点
+func _endless_move_side(dir_name: String) -> bool:
+	var cur = _endless_nodes.get(map_state.current_location_id, {})
+	var rid := str(cur.get("connections", {}).get(dir_name, ""))
+	if rid.is_empty() or not _endless_nodes.has(rid):
+		return false
+	var node: Dictionary = _endless_nodes[rid]
+	map_state.move_to(rid)
+	selected_interactable_id = ""
+	interactable_deselected.emit()
+	if str(node.get("type", "")) == "placeholder":
+		map_state.add_log("move", "这里还什么都没有。")
+	else:
+		map_state.add_log("move", "你进入了【%s】。" % str(node.get("name", "")))
+	current_layer = int(node.get("layer", current_layer))
+	_notify_location_changed()
+	return true
+
 func _endless_get_grid() -> Array:
 	var grid: Array = []
 	for i in 9:
@@ -471,14 +593,55 @@ func _endless_get_grid() -> Array:
 	var current_id = map_state.current_location_id
 	## 用 current_layer 字段作为层数计数（不依赖楼层 id 命名）
 	var current_layer_num = current_layer
+	var cur_node: Dictionary = _endless_nodes.get(current_id, {})
+	var is_placeholder: bool = str(cur_node.get("type", "")) == "placeholder"
+	## 第 1 层 / 5 的倍数层：补左右占位房（只补不删）
+	if not is_placeholder:
+		_ensure_side_rooms(current_layer_num)
+	# 左右（占位房）：按 connections 写真名，不套"层"的命名
+	var conns_now: Dictionary = cur_node.get("connections", {})
+	var side_idx := {"east": 5, "west": 3}
+	for side in side_idx:
+		if not conns_now.has(side):
+			continue
+		var sid := str(conns_now[side])
+		var sd: Dictionary = _endless_nodes.get(sid, {})
+		grid[side_idx[side]] = {
+			"id": sid,
+			"name": str(sd.get("name", "占位房")),
+			"reachable": can_move_to(Direction.EAST if side == "east" else Direction.WEST),
+			"has_connection": true, "is_current": false,
+			"type": str(sd.get("type", "placeholder")),
+		}
 	var north_id = "layer_" + str(current_layer_num + 1)
 	var n_data = _endless_nodes.get(north_id, {})
-	grid[1] = {"id": north_id, "name": n_data.get("name", "第%d层" % (current_layer_num + 1)), "reachable": true, "has_connection": true, "is_current": false}
-	grid[4] = {"id": current_id, "name": _endless_nodes.get(current_id, {}).get("name", "营地"), "reachable": true, "has_connection": true, "is_current": true}
-	if current_layer_num > 0:
+	var n_layer: int = current_layer_num + 1
+	var north_name: String = "%s·%s" % [n_data.get("name", "第%d层" % n_layer), layer_type_label(n_layer)]
+	## reachable 用 can_move_to 算：被敌人挡住时这里就是 false（按钮据此变灰不可点）
+	if not is_placeholder:                    ## 占位房里不显示南北（它只连回中心）
+		grid[1] = {
+			"id": north_id, "name": north_name,
+			"reachable": can_move_to(Direction.NORTH), "has_connection": true, "is_current": false,
+			"type": layer_type_key(n_layer),
+		}
+	var cur_name: String = str(cur_node.get("name", "营地"))
+	if not is_placeholder:
+		cur_name = "%s·%s" % [cur_name, layer_type_label(current_layer_num)]
+	grid[4] = {
+		"id": current_id, "name": cur_name,
+		"reachable": true, "has_connection": true, "is_current": true,
+		"type": str(cur_node.get("type", layer_type_key(current_layer_num))),
+	}
+	if current_layer_num > 0 and not is_placeholder:
 		var south_id = "layer_" + str(current_layer_num - 1)
 		var s_data = _endless_nodes.get(south_id, {})
-		grid[7] = {"id": south_id, "name": s_data.get("name", "营地"), "reachable": true, "has_connection": true, "is_current": false}
+		var s_layer: int = current_layer_num - 1
+		grid[7] = {
+			"id": south_id,
+			"name": "%s·%s" % [s_data.get("name", "营地"), layer_type_label(s_layer)],
+			"reachable": can_move_to(Direction.SOUTH), "has_connection": true, "is_current": false,
+			"type": layer_type_key(s_layer),
+		}
 	return grid
 
 func _normal_get_grid() -> Array:

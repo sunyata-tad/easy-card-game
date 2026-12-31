@@ -1,0 +1,48 @@
+{
+  "name": "forest",
+  "_comment": "森林皮：台基后面加两层树干剪影 + 一条贴地雾带。背景色带=天空(FACE)，光斑=左上穿过树冠的暖光。骨架不动。",
+  "size": [576, 324],
+  "seed": 20261202,
+  "ramp": ["INK", "PANEL", "FACE", "GOLD_D"],
+  "bands": [
+    {
+      "kind": "rects",
+      "_comment": "天空：整块平涂 FACE（不是渐变），树干才压得出剪影",
+      "color": "FACE",
+      "rects": [[0, 0, 576, 324]]
+    }
+  ],
+  "shapes": [
+    { "kind": "trunk", "color": "PANEL", "x": 0.045, "y_top": 0.0, "w_top": 6, "w_base": 9, "flare": 0, "lean": 0.0 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.135, "y_top": 0.0, "w_top": 7, "w_base": 11, "flare": 0, "lean": 0.01 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.238, "y_top": 0.0, "w_top": 5, "w_base": 8, "flare": 0, "lean": 0.0 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.312, "y_top": 0.0, "w_top": 8, "w_base": 12, "flare": 0, "lean": -0.01 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.442, "y_top": 0.0, "w_top": 6, "w_base": 10, "flare": 0, "lean": 0.0 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.548, "y_top": 0.0, "w_top": 7, "w_base": 9, "flare": 0, "lean": 0.0 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.668, "y_top": 0.0, "w_top": 9, "w_base": 13, "flare": 0, "lean": 0.01 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.792, "y_top": 0.0, "w_top": 6, "w_base": 9, "flare": 0, "lean": 0.0 },
+    { "kind": "trunk", "color": "PANEL", "x": 0.888, "y_top": 0.0, "w_top": 8, "w_base": 11, "flare": 0, "lean": 0.0 },
+    {
+      "kind": "fog",
+      "_comment": "贴地雾带：横跨内宽，只在地面线以上（骨架会盖掉下面）",
+      "color": "GOLD_D", "y0": 0.33, "y1": 0.47, "density": 0.40, "wobble": 0.25, "power": 1.3
+    },
+    {
+      "kind": "trunk",
+      "_comment": "近景树干：最暗剪影 + 左沿 1px 受光（光向左上）",
+      "color": "INK", "x": 0.095, "y_top": 0.0, "w_top": 17, "w_base": 21, "flare": 3, "lean": 0.02, "rim": "GOLD_D"
+    },
+    { "kind": "trunk", "color": "INK", "x": 0.365, "y_top": 0.0, "w_top": 21, "w_base": 25, "flare": 4, "lean": -0.02, "rim": "GOLD_D" },
+    { "kind": "trunk", "color": "INK", "x": 0.665, "y_top": 0.0, "w_top": 15, "w_base": 19, "flare": 3, "lean": 0.0, "rim": "GOLD_D" },
+    { "kind": "trunk", "color": "INK", "x": 0.905, "y_top": 0.0, "w_top": 19, "w_base": 23, "flare": 3, "lean": 0.0, "rim": "GOLD_D" }
+  ],
+  "light": [
+    {
+      "kind": "pool",
+      "_comment": "左上穿过树冠的暖光（光斑位置是皮的变量，方向仍是左上）",
+      "color": "GOLD_D", "cx": 0.15, "cy": 0.06, "rx": 0.30, "ry": 0.24,
+      "power": 2.6, "density": 0.30, "wobble": 0.50, "wobble_cells": 3
+    }
+  ]
+}
+

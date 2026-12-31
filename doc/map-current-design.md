@@ -3,7 +3,7 @@
 > 对象：`scripts/map_screen.gd`（1271 行）+ `scripts/map_controller.gd`（796 行）+ `scenes/MapScreen.tscn`（195 行）。
 > 行数以读文件工具为准（`Get-Content` 数行会少，任务卡里写的 1243 是 PowerShel 口径）。
 > 本轮**只读**，没有改任何文件。所有结论都带 `file:line`；实机证据见文末截图清单。
-> 实机截图：`art_assets/draft/map_before.png`（有存档继续）、`art_assets/draft/map_fresh_nosave.png`（无存档新开局）。
+> 实机截图：`assets/draft/map_before.png`（有存档继续）、`assets/draft/map_fresh_nosave.png`（无存档新开局）。
 
 ---
 
@@ -216,7 +216,7 @@ y  415.. 647  (233 px)  交互物区(70) + 日志区(120) + 底部约 43 px 空�
 
 | 截图 | 怎么来的 | 说明 |
 |---|---|---|
-| `art_assets/draft/map_before.png` | harness 真跑，菜单"继续" → 地图 | 有存档：3 个按钮（第2层/第1层/营地），日志 2 条，无连线 |
-| `art_assets/draft/map_fresh_nosave.png` | 移除存档后 harness 真跑，"开始游戏" → 地图 | 无存档：2 个按钮（第1层/营地），日志空，无连线 |
+| `assets/draft/map_before.png` | harness 真跑，菜单"继续" → 地图 | 有存档：3 个按钮（第2层/第1层/营地），日志 2 条，无连线 |
+| `assets/draft/map_fresh_nosave.png` | 移除存档后 harness 真跑，"开始游戏" → 地图 | 无存档：2 个按钮（第1层/营地），日志空，无连线 |
 
 两次跑完存档均已还原（`savegame.json` sha `C11CAE9F…` 一致）。

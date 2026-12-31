@@ -2,12 +2,19 @@
     "id": "腐化法师",
     "name": "腐化法师",
     "max_hp": 22,
-    "deck": "basic",
+    "deck": [
+        {"card_id": "必然杀", "count": 2},
+        {"card_id": "批命", "count": 2},
+        {"card_id": "寒芒出鞘", "count": 2},
+        {"card_id": "格挡", "count": 1},
+        {"card_id": "斩击", "count": 2}
+    ],
     "energy": 3,
     "energy_regen": 1,
     "slots": 1,
-    "speed": 1,
+    "speed_min": 2,
+    "speed_max": 4,
 
     "description": "被黑暗力量腐化的法师，攻守均衡",
-    "art": "res://art_assets/pixel/enemy_corrupted_mage.png"
+    "art": ""
 }

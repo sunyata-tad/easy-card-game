@@ -1,0 +1,38 @@
+{
+  "name": "frost",
+  "_comment": "霜冻皮：台基换成冷色（受光边从暖金换成冷白 FACE_L）+ 雪坡剪影。骨架不动。",
+  "size": [576, 324],
+  "seed": 20261203,
+  "ramp": ["INK", "PANEL", "FACE", "FACE_L"],
+  "bands": [
+    {
+      "kind": "strata",
+      "_comment": "冷色分带：最上面一条淡色天光（FACE），下面落冷影（PANEL）",
+      "seams": [{ "y": 0.11, "amp": 10, "step": 28, "quant": 2 }],
+      "colors": ["FACE", "PANEL"]
+    }
+  ],
+  "shapes": [
+    {
+      "kind": "slope",
+      "_comment": "雪坡剪影 1：从左低到右高的坡，抖动 55% = 结霜的地面，不是一整块白",
+      "color": "FACE_L", "y0": 0.355, "y1": 0.30, "amp": 8, "step": 18, "quant": 2,
+      "fill": "below", "density": 0.85
+    },
+    {
+      "kind": "slope",
+      "_comment": "雪坡剪影 2：反方向的第二道，破掉一道坡的单调",
+      "color": "FACE_L", "y0": 0.31, "y1": 0.365, "amp": 6, "step": 22, "quant": 2,
+      "fill": "below", "density": 0.40
+    }
+  ],
+  "light": [
+    {
+      "kind": "pool",
+      "_comment": "左上的冷光（不是暖金）：冷色皮靠这个换调子",
+      "color": "FACE_L", "cx": 0.18, "cy": 0.11, "rx": 0.26, "ry": 0.26,
+      "power": 2.4, "density": 0.45, "wobble": 0.45, "wobble_cells": 3
+    }
+  ]
+}
+

@@ -1,0 +1,36 @@
+{
+  "name": "rune_tile",
+  "kind": "rune_tile",
+  "_comment": "符文链瓦片（v7 定稿候选）：小箭头串 8x8px（4x4 dw，2 dw 粗）+ 1 dw 暗描边，间距 8px（周期 8 dw）；24 = 3 整周期 -> 横向无缝",
+  "size": [
+    24,
+    8
+  ],
+  "period": 8,
+  "motif": "arrow",
+  "pad_x": 2,
+  "pad_y": 2,
+  "arrow_rows": [
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      1,
+      1,
+      2
+    ],
+    [
+      2,
+      2,
+      3
+    ],
+    [
+      3,
+      1,
+      2
+    ]
+  ],
+  "outline": true
+}

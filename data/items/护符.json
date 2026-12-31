@@ -1,0 +1,13 @@
+{
+	"id": "护符",
+	"name": "护符",
+	"description": "占位物品：不带任何效果，只验证\"不可堆叠\"和\"多个按钮\"这两条结构。",
+	"color": "#E3C06B",
+	"stackable": false,
+	"max_stack": 1,
+	"icon": "",
+	"actions": [
+		{"id": "view", "label": "查看", "enabled": false},
+		{"id": "equip", "label": "装备", "enabled": false}
+	]
+}

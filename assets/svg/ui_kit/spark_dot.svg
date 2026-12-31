@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">
+  <!-- spark_dot v2：8x8 柔光点。上一版被嫌"有方形外框"——那是边缘没化到 0。
+       这一版把外圈收到 r=3.7（画布 0..8 的边和角都在圆外），
+       alpha 在 r=3.7 处正好归零，所以放大后不会出现方框。
+       内核偏心到 (3.2, 3.2)，保持"光源左上"。 -->
+  <defs>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.00" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="0.30" stop-color="#ffffff" stop-opacity="0.52"/>
+      <stop offset="0.60" stop-color="#ffffff" stop-opacity="0.20"/>
+      <stop offset="0.85" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1.00" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="4" cy="4" r="3.7" fill="url(#glow)"/>
+  <circle cx="3.2" cy="3.2" r="1.0" fill="#ffffff" fill-opacity="0.95"/>
+</svg>

@@ -32,11 +32,44 @@ static func _static_init() -> void:
 static func seed_rng(s: int) -> void:
 	rng.seed = s
 
-## 速度掷骰：掷s个d6取最高，s<=0时返回1
-static func roll_speed(speed_attr: int) -> int:
-	if speed_attr <= 0:
-		return 1
-	var best := 1
-	for i in speed_attr:
-		best = maxi(best, rng.randi_range(1, 6))
-	return best
+## 速度掷骰：在 [min_v, max_v] 闭区间内均匀取一个整数（上下限先夹到 1..SPEED_CAP，min>max 时自动交换）
+static func roll_speed(min_v: int, max_v: int) -> int:
+	var lo := clampi(min_v, 1, SPEED_CAP)
+	var hi := clampi(max_v, 1, SPEED_CAP)
+	if hi < lo:
+		var t := lo
+		lo = hi
+		hi = t
+	return rng.randi_range(lo, hi)
+
+## ============================ 速度的比较级别 ============================
+## 有限速度只占 1..SPEED_CAP；无限速度用大整数编码，阶数越高数值越大。
+## 这样**不用重写任何比较逻辑**：现有的 `>` / `sort_custom` 按整数比就自然对了。
+const SPEED_CAP := 99
+const SPEED_INF_BASE := 100000
+const SPEED_INF_STEP := 100000      ## 一阶 = 100000，二阶 = 200000，留出扩阶空间
+
+## 第 order 阶无穷的速度编码（order=1 即一阶 ∞）
+static func speed_inf(order: int = 1) -> int:
+	return SPEED_INF_BASE + (maxi(order, 1) - 1) * SPEED_INF_STEP
+
+## 该速度是否是无限速度（一阶 ∞ 及以上）
+static func speed_is_infinite(v: int) -> bool:
+	return v >= SPEED_INF_BASE
+
+## 速度的无穷阶数：0 = 有限，1 = 一阶 ∞，2 = 二阶 ∞ …
+static func speed_order(v: int) -> int:
+	if v < SPEED_INF_BASE:
+		return 0
+	return int((v - SPEED_INF_BASE) / SPEED_INF_STEP) + 1
+
+## 速度的显示文本：有限显示数字；一阶 ∞ 显示 "∞"；更高阶显示 "∞²"（再高阶退化成 "∞3"，避免上标字形不够）
+static func speed_text(v: int) -> String:
+	var ord := speed_order(v)
+	if ord <= 0:
+		return str(v)
+	if ord == 1:
+		return "∞"
+	if ord == 2:
+		return "∞²"
+	return "∞" + str(ord)

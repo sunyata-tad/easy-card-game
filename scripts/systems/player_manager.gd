@@ -5,15 +5,20 @@
 ## - int() / float() 是类型转换函数
 class_name PlayerManager
 
+## 伤害来源三态（ctx 的 {source, source_kind} 与统一判定）
+const DamageSource := preload("res://scripts/effects/damage_source.gd")
+## 受击侧数值（钩子修正 + 护甲拆分）：真实扣血与结算预演共用同一份口径
+const DamageIntakeScript := preload("res://scripts/effects/damage_intake.gd")
+
 var current_hp: int            ## 当前血量
 var max_hp: int                ## 最大血量
 var block: int = 0             ## 当前格挡值
-var base_strength: int = 0     ## 基础力量（影响攻击力）
 
 var energy: int = 5            ## 当前能量
 var max_energy: int = 5        ## 能量上限（可成长）
 var energy_regen: int = 1      ## 每回合能量恢复
-var speed: int = 1             ## 速度属性（掷s个d6取最高）
+var speed_min: int = 2         ## 速度区间下限（每槽在区间内均匀取整数）
+var speed_max: int = 4         ## 速度区间上限
 var slots: int = 2             ## 槽位数量（每回合出卡次数）
 var buff_manager: BuffManager  ## buff 管理器
 var hook_chain: HookChain      ## 钩子链
@@ -26,7 +31,6 @@ signal hp_changed(current: int, maximum: int)    ## 血量变化
 signal block_changed(amount: int)                ## 格挡值变化
 signal energy_changed(current: int, maximum: int) ## 能量变化
 signal max_hp_changed(old_max: int, new_max: int) ## 最大血量变化（涌现点：max_hp 增减时触发反应）
-signal strength_changed(old: int, new: int)      ## 基础力量变化（涌现点：力量增减时触发反应）
 signal player_died()                             ## 玩家死亡
 ## [未连接] 玩家受伤通知。若已连接接收方，请删除此标记注释。
 signal player_damaged(amount: int)               ## 玩家受到伤害
@@ -39,32 +43,34 @@ func _init(initial_max_hp: int = 80):
 	max_hp = initial_max_hp
 	current_hp = max_hp
 	hook_chain = HookChain.new()
+	hook_chain.owner_side = "player"   # 钩子日志给被动图标分色用
 	buff_manager = BuffManager.new(hook_chain)
 	relic_manager = RelicManager.new(self)
 
-## 获取当前力量值（基础力量 + 力量 buff 层数）
+## 获取当前力量值 = 力量 buff 的层数
+## 力量属性已删除（见 doc/battle-rules.md §2）：没有裸属性，只剩这个纯 buff。
 func get_strength() -> int:
 	var buff = buff_manager.get_buff_by_id("strength")
-	return base_strength + (buff.stacks if buff else 0)
+	return buff.stacks if buff else 0
 
 ## 受到伤害，返回实际伤害值
+## @param source: 造成伤害的真实单位（PlayerManager / EnemyUnit）；中毒、环境、规则等没有来源时为 null
 ## 被格挡的伤害会触发 HOOK_ON_BLOCKED 钩子（供格挡反应效果注入）
-func take_damage(amount: int) -> int:
+func take_damage(amount: int, source = null) -> int:
 	if is_dead or amount <= 0: return 0
-	# 经过钩子链处理（如易伤会放大伤害）
-	var actual_damage = int(hook_chain.trigger(HookRegistry.HOOK_ON_DAMAGE_TAKEN, amount, {"source_type": "enemy"}))
-	if block > 0:
-		if block >= actual_damage:
-			var blocked_amt = actual_damage; block -= actual_damage; block_changed.emit(block)
-			blocked.emit(blocked_amt)
-			# 格挡抵消：触发 HOOK_ON_BLOCKED 钩子（供未来格挡反应效果注入）
-			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
-			return 0
-		else:
-			var blocked_amt = block; actual_damage -= block; block = 0; block_changed.emit(block)
-			blocked.emit(blocked_amt)
-			# 部分破盾：盾抵消了 blocked_amt，同样触发格挡钩子
-			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
+	# 受击侧数值：钩子修正（易伤这类）+ 护甲拆分，口径在 damage_intake.gd（预演调同一份）
+	var intake: Dictionary = DamageIntakeScript.split_block(
+		self, DamageIntakeScript.apply_taken_hooks(self, amount, source))
+	var actual_damage: int = int(intake.actual)
+	var blocked_amt: int = int(intake.blocked)
+	if blocked_amt > 0:
+		block -= blocked_amt
+		block_changed.emit(block)
+		blocked.emit(blocked_amt)
+		# 格挡抵消：触发 HOOK_ON_BLOCKED 钩子（供格挡反应效果注入）
+		hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
+	if actual_damage <= 0:
+		return 0
 	current_hp -= actual_damage
 	hp_changed.emit(current_hp, max_hp); player_damaged.emit(actual_damage)
 	# 死亡判定：通过钩子链允许阻止死亡 / 允许生命为负（遗物觉醒态）
@@ -78,6 +84,15 @@ func take_damage(amount: int) -> int:
 			current_hp = maxi(current_hp, 0)
 			hp_changed.emit(current_hp, max_hp)
 	return actual_damage
+
+## 结算预演用：只算"这一下会打成什么样"，不扣血、不发信号、不触发 on_blocked / 死亡钩子。
+## 与 take_damage() 共用 damage_intake.gd 的同一份口径（钩子修正 + 护甲拆分）。
+## 返回 {modified, blocked, actual}；failed = true 表示这次不该算（已死 / 伤害 ≤ 0）。
+func preview_damage_taken(amount: int, source = null) -> Dictionary:
+	if is_dead or amount <= 0:
+		return {"failed": true, "modified": 0, "blocked": 0, "actual": 0}
+	return DamageIntakeScript.split_block(
+		self, DamageIntakeScript.apply_taken_hooks(self, amount, source))
 
 ## 获得格挡值（经过 HOOK_CALC_BLOCK 钩子链修正，敏捷等 buff 注入点）
 func gain_block(amount: int) -> void:
@@ -159,13 +174,6 @@ func increase_max_hp(amount: int) -> void:
 		current_hp = max_hp
 	max_hp_changed.emit(old_max, max_hp)
 	hp_changed.emit(current_hp, max_hp)
-
-## 永久改变基础力量（涌现点：触发 strength_changed 信号，让其他效果可反应）
-func increase_strength(amount: int) -> void:
-	if amount == 0: return
-	var old = base_strength
-	base_strength += amount
-	strength_changed.emit(old, base_strength)
 
 ## 给玩家施加 buff
 func apply_buff(buff: BuffData) -> void: buff_manager.apply_buff(buff)

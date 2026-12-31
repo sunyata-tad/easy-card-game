@@ -17,6 +17,7 @@
 			"value": 1
 		}
 	],
-	"art": "",
-	"cost": 2
+	"art": "res://assets/cards/card_必然杀_art.png",
+	"cost": 2,
+	"effect_kind": "support"
 }

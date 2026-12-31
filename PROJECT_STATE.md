@@ -1,3 +1,5 @@
+> ⚠ **状态（2026-12-03）**：已被 `.dsh/shared/current-state.md` 取代，仅作历史保留。方向见 `doc/direction.md`。
+
 # 卡牌游戏项目状态文档
 
 > ⚠️ **本文档已过期（2026-11-24 标注）**：它描述的是 2026-08-28 之前的规则与接口（大卡组/无能量/弃牌攻击、`CharacterManager`、`dexterity`、`store_damage` 等），这些机制多已删除或替换。

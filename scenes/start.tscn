@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://bqn0b431n2ass"]
 
-[ext_resource type="Texture2D" path="res://art_assets/backgrounds/menu_bg.png" id="1_jaeev"]
+[ext_resource type="Texture2D" path="res://assets/draft/menu_bg_px.png" id="1_jaeev"]
 [ext_resource type="Script" uid="uid://ppbhkubbqpyo" path="res://scripts/start.gd" id="1_u80x2"]
 
 [node name="Control" type="Control" unique_id=2126149755]

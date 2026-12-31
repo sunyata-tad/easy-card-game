@@ -14,8 +14,32 @@ func receive_data(data: Dictionary) -> void:
 	game_stats = data.get("stats", {})
 
 func _ready():
+	PixelScreenKit.apply_pixel_bg(self, 'res://assets/draft/gameover_bg_px.png')
 	_setup_ui()
 	_connect_buttons()
+	_add_stats_panel()
+	PixelScreenKit.skin_tree(self, 240.0, 40.0)
+
+## 统计文字加暗底面板（否则压在背景上发飘）
+func _add_stats_panel() -> void:
+	if stats_label == null:
+		return
+	var panel := Panel.new()
+	panel.name = 'StatsPanel'
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(PixelStyle.INK, 0.82)
+	sb.set_border_width_all(2)
+	sb.border_color = PixelStyle.GOLD_D
+	sb.set_corner_radius_all(0)
+	panel.add_theme_stylebox_override('panel', sb)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	move_child(panel, stats_label.get_index())
+	await get_tree().process_frame
+	var r: Rect2 = stats_label.get_global_rect().grow(10)
+	panel.position = r.position
+	panel.size = r.size
+	stats_label.add_theme_color_override('font_color', PixelStyle.GOLD_L)
 
 func _connect_buttons():
 	if restart_button:

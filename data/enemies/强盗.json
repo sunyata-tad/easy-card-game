@@ -6,7 +6,8 @@
     "energy": 3,
     "energy_regen": 1,
     "slots": 1,
-    "speed": 1,
+    "speed_min": 2,
+    "speed_max": 4,
 
     "description": "凶猛的强盗，倾向攻击",
     "art": ""

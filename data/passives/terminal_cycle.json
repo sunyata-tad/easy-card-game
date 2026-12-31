@@ -1,0 +1,13 @@
+{
+  "id": "terminal_cycle",
+  "name": "终末轮回",
+  "description": "①你不会因为血量归零而死亡\n②战斗中第一次生命降低至0及以下时触发：失败条件改为卡组为空时进行抽卡；每回合开始抽卡直到手卡为10以上；在自己回合受到的伤害由全体敌人承担\n③触发②效果的战斗：战斗中你的生命值可以维持为负数；战斗结束的场合，生命值设置为上限的50%。",
+  "rarity": "epic",
+  "hooks": [
+    {"hook": "before_death", "effect": "immortal_awaken", "priority": 10, "params": {}, "label": "死亡前拦截"},
+    {"hook": "on_damage_taken", "effect": "redirect_damage_to_all", "priority": 30, "params": {}, "label": "伤害转移"},
+    {"hook": "on_draw_count", "effect": "fill_hand_when_awakened", "priority": 50, "params": {}, "label": "抽到满手"},
+    {"hook": "on_deck_exhausted", "effect": "die_when_awakened", "priority": 50, "params": {}, "label": "牌组空死亡"},
+    {"hook": "on_battle_victory", "effect": "hp_ratio_when_awakened", "priority": 50, "params": {"ratio": 0.5}, "label": "胜利回血"}
+  ]
+}

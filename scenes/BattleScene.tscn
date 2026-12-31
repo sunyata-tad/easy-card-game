@@ -1,7 +1,9 @@
 [gd_scene format=3 uid="uid://cy4fqsfrwvns0"]
 
 [ext_resource type="Script" uid="uid://67t5q3tgwomi" path="res://scripts/battle.gd" id="1_gkmpl"]
-[ext_resource type="Texture2D" path="res://art_assets/backgrounds/battle_bg.png" id="1_ltshs"]
+[ext_resource type="Script" path="res://scripts/ui/pixel_button.gd" id="2_pxlbtn"]
+[ext_resource type="Texture2D" path="res://assets/bg/battle_stone_px.png" id="3_pxbgtx"]
+[ext_resource type="Script" path="res://scripts/ui/battle_bg.gd" id="4_bgbg"]
 
 
 [node name="BattleScene" type="Control" unique_id=2137703066]
@@ -15,16 +17,20 @@ script = ExtResource("1_gkmpl")
 
 
 [node name="Background" type="TextureRect" parent="." unique_id=111657303]
+texture_filter = 1
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-texture = ExtResource("1_ltshs")
+texture = ExtResource("3_pxbgtx")
 expand_mode = 1
 stretch_mode = 6
 mouse_filter = 2
+script = ExtResource("4_bgbg")
+use_pixel_bg = true
+pixel_bg_scene = "stone"
 
 [node name="Overlay" type="ColorRect" parent="Background" unique_id=111657304]
 layout_mode = 1
@@ -42,10 +48,10 @@ anchor_left = 0.5
 anchor_top = 0.0
 anchor_right = 1.0
 anchor_bottom = 0.0
-offset_left = 250.0
-offset_top = 50.0
+offset_left = 210.0
+offset_top = 110.0
 offset_right = -6.0
-offset_bottom = 400.0
+offset_bottom = 460.0
 grow_horizontal = 2
 grow_vertical = 0
 
@@ -56,21 +62,21 @@ anchor_top = 0.0
 anchor_right = 0.5
 anchor_bottom = 0.0
 offset_left = 6.0
-offset_top = 50.0
-offset_right = -250.0
-offset_bottom = 400.0
+offset_top = 110.0
+offset_right = -140.0
+offset_bottom = 460.0
 grow_horizontal = 2
 grow_vertical = 0
 
 [node name="HandArea" type="Control" parent="Background" unique_id=403637730]
-custom_minimum_size = Vector2(0, 240)
+custom_minimum_size = Vector2(0, 200)
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
-offset_top = -240.0
+offset_top = -200.0
 offset_right = -180.0
 grow_horizontal = 2
 grow_vertical = 0
@@ -97,21 +103,23 @@ layout_mode = 2
 text = "弃牌堆"
 
 [node name="EndTurnButton" type="Button" parent="." unique_id=1977659952]
+script = ExtResource("2_pxlbtn")
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 offset_left = -150.0
-offset_top = -50.0
+offset_top = -58.0
 offset_right = -20.0
 offset_bottom = -10.0
 grow_horizontal = 0
 grow_vertical = 0
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 24
 text = "结束回合"
 
 [node name="ExitButton" type="Button" parent="."]
+script = ExtResource("2_pxlbtn")
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
@@ -123,3 +131,4 @@ offset_right = -10.0
 offset_bottom = 35.0
 grow_horizontal = 0
 text = "退出"
+

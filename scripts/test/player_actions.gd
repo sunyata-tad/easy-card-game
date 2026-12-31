@@ -200,11 +200,17 @@ func _battle_actions(scene: Node) -> Array:
 		return actions
 	var sm = bc.state_machine
 	var uc = bc.ui_controller
+	# 调试动作（只在 harness 里出现）：把存活敌人直接打到 0，用来跑通"战斗胜利 → 地图结算窗"的真实流程。
+	# 和正常出牌无关，正常游玩不会出现。
+	if sm.is_battle_active():
+		actions.append(_action("debug:kill_enemies", "debug", "调试：秒杀敌人", true, {}, []))
 	if sm.is_turn_prepare():
 		actions.append(_action("battle:end_turn", "flow", "回合准备", true, {}, []))
 		return actions
 	if not sm.is_player_select():
 		return actions
+	# 调试：把玩家骰速度提到比敌方最高速度还高，用来验证对拼/拦截连线（正常游玩不会出现）
+	actions.append(_action("debug:boost_speeds", "debug", "调试：玩家骰速度高于敌人", true, {}, []))
 	# 骰子 / 卸骰
 	var dice_nodes: Array = uc.get("_dice_nodes")
 	var dice_cards: Array = uc.get("_dice_cards")
@@ -230,13 +236,15 @@ func _battle_actions(scene: Node) -> Array:
 		if card == null:
 			continue
 		var card_id := "play:%s" % str(card.get_instance_id())
+		var no_dice: bool = card.is_no_dice()
 		actions.append(_action(card_id, "card", str(card.name), true, {
 			"instance_id": str(card.get_instance_id()),
 			"name": str(card.name),
 			"cost": int(card.cost),
 			"type": str(card.type),
 			"target_type": str(card.target_type),
-		}, [] if active else ["dice"]))
+			"no_dice": no_dice,
+		}, [] if (active or no_dice) else ["dice"]))
 	# 等目标时给出敌骰目标动作
 	if int(uc.get("_awaiting_dice_target")) >= 0:
 		var bars: Dictionary = uc.get("_enemy_dice_bars")
@@ -279,10 +287,16 @@ func perform(id: String, params: Dictionary = {}) -> Dictionary:
 			return _perform_flow(scene, id)
 		"map":
 			return _perform_map(scene, action)
+		"debug":
+			if id == "debug:boost_speeds":
+				return _debug_boost_speeds(scene)
+			return _debug_kill_enemies(scene)
 		_:
 			return _result(false, "not_found")
 
 func _perform_unlisted(scene: Node, id: String) -> Dictionary:
+	if id == "debug:boost_speeds":
+		return _debug_boost_speeds(scene)
 	var bc = _battle(scene)
 	if id.begins_with("dice:"):
 		if not _in_player_select(scene) or bc == null:
@@ -307,6 +321,8 @@ func _perform_unlisted(scene: Node, id: String) -> Dictionary:
 			return _result(false, "not_found")
 		var card_node = bc.ui_controller.get_card_node(card) if bc.ui_controller.has_method("get_card_node") else null
 		return _wrap(bc.request_play_card(card, -1, card_node))
+	if id == "debug:kill_enemies":
+		return _debug_kill_enemies(scene)
 	if id == "battle:end_turn" and bc != null:
 		return _wrap(bc.request_end_turn())
 	return _result(false, "not_found")
@@ -314,6 +330,38 @@ func _perform_unlisted(scene: Node, id: String) -> Dictionary:
 func _in_player_select(scene: Node) -> bool:
 	var bc = _battle(scene)
 	return bc != null and bc.state_machine != null and bc.state_machine.is_player_select()
+
+## 调试：秒杀存活敌人（harness 用；与 battle.gd 的"秒杀敌人"测试按钮同一做法）。
+## 用来跑通"真实战斗胜利 → 回地图 → 结算窗"的流程，不是玩家动作。
+func _debug_kill_enemies(scene: Node) -> Dictionary:
+	var bc = _battle(scene)
+	if bc == null or bc.enemy_system == null or bc.state_machine == null:
+		return _result(false, "wrong_state")
+	if not bc.state_machine.is_battle_active():
+		return _result(false, "wrong_state")
+	for enemy in bc.enemy_system.get_alive_enemies():
+		enemy.take_damage(99999)
+	return _result(true, "ok")
+
+func _debug_boost_speeds(scene: Node) -> Dictionary:
+	var bc = _battle(scene)
+	if bc == null or bc.ui_controller == null:
+		return _result(false, "wrong_state")
+	var uc = bc.ui_controller
+	# 取敌方骰子最高速度 +1，保证玩家所有骰子都比它快
+	var top := 1
+	for bar in (uc.get("_enemy_dice_bars") as Dictionary).values():
+		for s in bar.get("speeds", []):
+			top = maxi(top, int(s))
+	var nodes: Array = uc.get("_dice_nodes")
+	var speeds: Array = uc.get("_dice_speeds")
+	for i in nodes.size():
+		var v := top + 1
+		if i < speeds.size():
+			speeds[i] = v
+		uc._set_dice_value(nodes[i], v)
+	return _result(true, "ok")
+
 
 func _perform_dice(scene: Node, id: String, action: Dictionary) -> Dictionary:
 	var bc = _battle(scene)

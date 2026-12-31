@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- hover_sheen v2：64x64 柔和斜向扫光带。
+       上一版被嫌"像刀片"：渐变台阶太硬、两端是尖角。
+       这一版：单层渐变跨度 ±11（叶宽 ±9），stop 走平滑钟形（峰值 0.40，肩部 0.12），
+       两端仍然是 alpha=0 的尖点，但实际用时把图拉宽到 1.9 倍按钮宽，
+       尖点被按钮圆角裁掉 -> 看到的是"淡入-亮-淡出"，不是刀锋。 -->
+  <defs>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse"
+                    x1="25.6" y1="23.0" x2="38.4" y2="41.0">
+      <stop offset="0.00" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.16" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="0.28" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="0.40" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="0.48" stop-color="#ffffff" stop-opacity="0.40"/>
+      <stop offset="0.58" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="0.72" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="0.86" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1.00" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M4 52 C29.64 48.43 48.30 35.09 60 12 C34.36 15.57 15.70 28.91 4 52 Z"
+        fill="url(#sheen)"/>
+</svg>

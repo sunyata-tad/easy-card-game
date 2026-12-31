@@ -11,7 +11,8 @@
 		"Innate",
 		"Retain",
 		"Exhaust",
-		"PermanentExhaust"
+		"PermanentExhaust",
+		"NoClash"
 	],
 	"treated_as": [],
 	"effects": [
@@ -25,6 +26,7 @@
 			"card_id": "薄葬（关）"
 		}
 	],
-	"art": "",
-	"cost": 2
+	"art": "res://assets/cards/card_薄葬_art.png",
+	"cost": 2,
+	"effect_kind": "support"
 }

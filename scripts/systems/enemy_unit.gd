@@ -5,6 +5,11 @@
 ## - Dictionary 是键值对容器（类似 Python 的 dict / Java 的 Map）
 class_name EnemyUnit
 
+## 伤害来源三态（ctx 的 {source, source_kind} 与统一判定）
+const DamageSource := preload("res://scripts/effects/damage_source.gd")
+## 受击侧数值（钩子修正 + 护甲拆分）：真实扣血与结算预演共用同一份口径
+const DamageIntakeScript := preload("res://scripts/effects/damage_intake.gd")
+
 var data: EnemyData              ## 敌人配置数据（来自 JSON 的静态属性）
 var current_hp: int              ## 当前血量
 var max_hp: int                  ## 最大血量
@@ -12,7 +17,8 @@ var block: int = 0               ## 当前格挡值
 var energy: int = 0              ## 当前能量
 var max_energy: int = 3          ## 能量上限
 var energy_regen: int = 1        ## 每回合能量恢复
-var speed: int = 1               ## 速度属性（掷s个d6取最高）
+var speed_min: int = 1           ## 速度区间下限（掷骰时在区间内取整数）
+var speed_max: int = 1           ## 速度区间上限
 var slots: int = 1               ## 槽位数量（每回合出卡次数）
 var buff_manager: BuffManager    ## buff 管理器
 var hook_chain: HookChain        ## 钩子链（处理伤害计算修正）
@@ -40,20 +46,24 @@ func _init(enemy_data: EnemyData):
 	max_energy = enemy_data.energy
 	energy_regen = enemy_data.energy_regen
 	slots = enemy_data.slots
-	speed = enemy_data.speed
+	speed_min = enemy_data.speed_min
+	speed_max = enemy_data.speed_max
 	# 每个敌人独立拥有钩子链和 buff 管理器
 	hook_chain = HookChain.new()
+	hook_chain.owner_side = "enemy"    # 钩子日志给被动图标分色用
 	buff_manager = BuffManager.new(hook_chain)
 
 ## 受到伤害，返回实际造成的伤害值
 ## @param ignore_target_block: true 时无视格挡直接扣血
 ## @param prevent_death: true 时不会死亡（薄葬效果），保留1点血量
-func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: bool = false) -> int:
+## @param source: 造成伤害的真实单位（PlayerManager / EnemyUnit）；中毒、环境、规则等没有来源时为 null
+func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: bool = false, source = null) -> int:
 	if amount <= 0 or is_dead:
 		return 0
 	
 	# 受击最开始：触发 HOOK_ON_DAMAGE_RECEIVED 钩子（after_image 永久降上限等注入点）
-	var recv_ctx: Dictionary = {}
+	# ctx 带真实来源：source / source_kind（"unit" / "none"）
+	var recv_ctx: Dictionary = DamageSource.ctx(source)
 	hook_chain.trigger(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, amount, recv_ctx)
 	if recv_ctx.has("max_hp_reduction"):
 		var reduction = int(recv_ctx["max_hp_reduction"])
@@ -63,26 +73,21 @@ func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: 
 		hp_changed.emit(current_hp, max_hp)
 	
 	# 先经过钩子链处理（如易伤 buff 会增加伤害）
-	var actual_damage = int(hook_chain.trigger(HookRegistry.HOOK_ON_DAMAGE_TAKEN, amount, {}))
-	
-	# 格挡抵消伤害（除非被标记为无视格挡）
-	if not ignore_target_block and block > 0:
-		if block >= actual_damage:
-			var blocked_amt = actual_damage
-			block -= actual_damage
-			block_changed.emit(block)
-			blocked.emit(blocked_amt)
-			# 格挡抵消：触发 HOOK_ON_BLOCKED 钩子（供未来格挡反应效果注入）
-			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
-			return 0
-		else:
-			var blocked_amt = block
-			actual_damage -= block
-			block = 0
-			block_changed.emit(block)
-			blocked.emit(blocked_amt)
-			# 部分破盾：盾抵消了 blocked_amt，同样触发格挡钩子
-			hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
+	# 受击侧数值（钩子修正 + 护甲拆分）口径在 damage_intake.gd：真实扣血与结算预演共用同一份
+	var intake: Dictionary = DamageIntakeScript.split_block(
+		self, DamageIntakeScript.apply_taken_hooks(self, amount, source), ignore_target_block)
+	var actual_damage: int = int(intake.actual)
+
+	# 格挡抵消伤害（除非被标记为无视格挡）：发信号 + 触发格挡钩子（纯数值部分已在上面算好）
+	var blocked_amt: int = int(intake.blocked)
+	if blocked_amt > 0:
+		block -= blocked_amt
+		block_changed.emit(block)
+		blocked.emit(blocked_amt)
+		# 格挡抵消 / 部分破盾：触发 HOOK_ON_BLOCKED 钩子（供未来格挡反应效果注入）
+		hook_chain.trigger(HookRegistry.HOOK_ON_BLOCKED, blocked_amt, {})
+	if actual_damage <= 0:
+		return 0
 	
 	# 扣除血量，不低于 0
 	current_hp = maxi(current_hp - actual_damage, 0)
@@ -105,6 +110,17 @@ func take_damage(amount: int, ignore_target_block: bool = false, prevent_death: 
 			hp_changed.emit(current_hp, max_hp)
 
 	return actual_damage
+
+## 结算预演用：只算"这一下会打成什么样"，不扣血、不改上限、不发信号、不触发 on_blocked / 死亡钩子。
+## 与 take_damage() 共用 damage_intake.gd 的同一份口径（钩子修正 + 护甲拆分）。
+## on_damage_received（残像"扣最大生命"这类）只触发一次让它的**条目**能进面板，写进 ctx 的效果一律丢弃。
+func preview_damage_taken(amount: int, source = null, ignore_block: bool = false) -> Dictionary:
+	if is_dead or amount <= 0:
+		return {"failed": true, "modified": 0, "blocked": 0, "actual": 0}
+	var recv_ctx: Dictionary = DamageSource.ctx(source)
+	hook_chain.trigger(HookRegistry.HOOK_ON_DAMAGE_RECEIVED, amount, recv_ctx)
+	return DamageIntakeScript.split_block(
+		self, DamageIntakeScript.apply_taken_hooks(self, amount, source), ignore_block)
 
 ## 获得格挡值（经过 HOOK_CALC_BLOCK 钩子链修正，敏捷等 buff 注入点）
 func gain_block(amount: int) -> void:

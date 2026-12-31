@@ -1,4 +1,5 @@
 ## 遗物数据库：从 data/relics.json 加载遗物定义。
+## ⚠ 已迁移，待删（2026-12-04）：终末轮回已改走被动数据 data/passives/terminal_cycle.json，本文件仅保留对照。
 class_name RelicDatabase
 
 var _relics: Dictionary = {}

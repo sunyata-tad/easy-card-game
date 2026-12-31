@@ -21,5 +21,6 @@
 			"value": 10
 		}
 	],
-	"art": ""
+	"art": "res://assets/cards/card_攻守兼备_art.png",
+	"effect_kind": "attack"
 }

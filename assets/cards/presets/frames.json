@@ -1,0 +1,23 @@
+{
+  "name": "frames",
+  "_comment": "稀有度卡框参数（v2：细金线 + 无整圈亮边）。rarity 色值取自 scripts/ui_style.gd:15-21（唯一口径）。body 是卡身色，必须与 scenes/Card.tscn 的 card_base.bg_color 一致——PNG 只画边框，卡身由 StyleBoxFlat 提供（FrameArt 在立绘之上，画不透明卡身会盖住立绘）。",
+  "size": [80, 105],
+  "body": "PANEL",
+  "border_dw": 1,
+  "border_color": "GOLD_D",
+  "top_light_color": "FACE",
+  "bottom_dark_color": "INK",
+  "rarity_band_dw": 1,
+  "separator_row": 36,
+  "separator_color": "INK",
+  "corner_dot_dw": 2,
+  "corner_dot_rarities": ["rare", "epic", "unique"],
+  "corner_dot_color": "rarity",
+  "rarity_colors": {
+    "basic": [153, 153, 153],
+    "common": [204, 204, 204],
+    "rare": [89, 153, 255],
+    "epic": [179, 102, 242],
+    "unique": [217, 64, 64]
+  }
+}

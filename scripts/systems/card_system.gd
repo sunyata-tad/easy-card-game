@@ -6,6 +6,10 @@
 ## - .pick_random() 随机选取一个元素
 class_name CardSystem
 
+## 时点总线（headless 下 class_name 类缓存可能没刷新，按项目惯例用 preload 引用）
+## 牌堆时点（draw/shuffle/discard/recycle）拿不到 battle_controller 的 hook_chain，所以直接发总线
+const TimingBusScript := preload("res://scripts/effects/timing_bus.gd")
+
 ## 手牌上限（默认 10，可被卡牌效果/被动修改）
 var max_hand_size: int = 10
 
@@ -50,16 +54,22 @@ func initialize_deck(deck: Array) -> void:
 ## 用 BattleRules.rng 手写 Fisher-Yates：RandomNumberGenerator 没有 shuffle()，
 ## 且必须走玩法随机流（全局 RNG 被表现层逐帧占用，无法固定 seed 复现）。
 func shuffle_draw_pile() -> void:
+	# 时点 shuffle.pre：洗牌之前（§6.1 牌堆时点；main 留空，见 §6.5）
+	TimingBusScript.emit(HookRegistry.TIMING_SHUFFLE_PRE, {"pile_size": draw_pile.size()})
 	for i in range(draw_pile.size() - 1, 0, -1):
 		var j: int = BattleRules.rng.randi_range(0, i)
 		var tmp = draw_pile[i]
 		draw_pile[i] = draw_pile[j]
 		draw_pile[j] = tmp
+	# 时点 shuffle.post：洗牌之后
+	TimingBusScript.emit(HookRegistry.TIMING_SHUFFLE_POST, {"pile_size": draw_pile.size()})
 
 ## 从抽牌堆抽取指定数量的卡牌到手牌
 func draw_cards(count: int) -> Array:
 	var drawn_cards: Array = []
-	
+	# 时点 draw.pre：开始抽之前（§6.1 牌堆时点）
+	TimingBusScript.emit(HookRegistry.TIMING_DRAW_PRE, {"count": count, "hand_size": hand.size()})
+
 	for i in count:
 		if draw_pile.is_empty():
 			deck_exhausted.emit()
@@ -73,8 +83,19 @@ func draw_cards(count: int) -> Array:
 	if drawn_cards.size() > 0:
 		hand_changed.emit(hand)
 		_emit_deck_count()
+	# 时点 draw.post：抽完之后（含"想抽 N 张只抽到 M 张"的情况）
+	TimingBusScript.emit(HookRegistry.TIMING_DRAW_POST, {
+		"count": drawn_cards.size(), "requested": count, "hand_size": hand.size()})
 	
 	return drawn_cards
+
+## 从手牌移除但不回收（不占骰位的"直接打出"用：先移除防重复打出/被自己的搜索抽到，结算完再洗回）
+func remove_from_hand_only(card: CardData) -> bool:
+	if not hand.has(card):
+		return false
+	hand.erase(card)
+	hand_changed.emit(hand)
+	return true
 
 ## 打出手牌中的一张卡牌（牌必须在 hand 中）
 ## 旧流程/敌人出牌用：从 hand 移除并回收到牌库/消耗堆
@@ -89,6 +110,8 @@ func play_card(card: CardData, target = null) -> bool:
 ## 回收已打出的卡牌到牌库/消耗堆（不检查 hand，不修改 hand）
 ## 新流程玩家结算用：装载到骰子阶段已从 hand 移除，结算阶段调用此方法回收
 func recycle_played_card(card: CardData, target = null) -> void:
+	# 时点 recycle.pre：打出的牌回牌堆之前（§6.1 牌堆时点；main 留空）
+	TimingBusScript.emit(HookRegistry.TIMING_RECYCLE_PRE, {"card": card, "target": target})
 	if card.has_tag("Exhaust"):
 		exhaust_pile.append(card)
 		card_exhausted.emit(card)
@@ -96,6 +119,8 @@ func recycle_played_card(card: CardData, target = null) -> void:
 		draw_pile.append(card)
 	card_played.emit(card, target)
 	_emit_deck_count()
+	# 时点 recycle.post：回收之后
+	TimingBusScript.emit(HookRegistry.TIMING_RECYCLE_POST, {"card": card, "target": target})
 
 
 ## 直接将一张卡牌加入手牌（不从抽牌堆抽取，是卡牌效果产生的）
@@ -187,12 +212,17 @@ func exhaust_random_hand_card() -> CardData:
 func discard_random_hand_card() -> CardData:
 	if hand.is_empty():
 		return null
+	# 时点 discard.pre：弃牌之前（§6.1 牌堆时点；main 留空）
+	TimingBusScript.emit(HookRegistry.TIMING_DISCARD_PRE, {"hand_size": hand.size()})
 	var card = _pick_random_hand_card()
 	hand.erase(card)
 	draw_pile.append(card)
 	card_discarded.emit(card)
 	hand_changed.emit(hand)
 	_emit_deck_count()
+	# 时点 discard.post：弃牌之后
+	TimingBusScript.emit(HookRegistry.TIMING_DISCARD_POST, {
+		"card_id": str(card.id) if card != null else "", "hand_size": hand.size()})
 	return card
 
 ## 从手牌随机取一张（走玩法随机流，替代 Array.pick_random）

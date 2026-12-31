@@ -1,0 +1,8 @@
+{
+	"_status": "待启用（2026-12-04）：升级暂时只显示、不执行奖励；启用时把 GameData.apply_level_rewards() 接回 gain_exp()。",
+	"_note": "升级时按这张表发奖励。default 对每一级生效，levels 里的等级键可覆盖同名项。数值是占位，做内容时改这里。",
+	"default": {
+		"max_hp": 5
+	},
+	"levels": {}
+}

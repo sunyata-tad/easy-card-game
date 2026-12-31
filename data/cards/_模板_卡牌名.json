@@ -5,14 +5,13 @@
 		"name": "卡牌显示名称",
 		"type": "卡牌类型：attack(攻击,红色) / skill(技能,蓝色) / power(能力,紫色)",
 		"description": "描述文字，支持 {key} 占位符，会被 effect 中 scaling_key 对应的 value 替换",
-		"rarity": "稀有度：basic(基础) / common(普通) / uncommon(罕见) / rare(稀有) / epic(史诗)",
+		"rarity": "稀有度：basic(基础) / common(普通) / rare(稀有) / epic(史诗) / unique(唯一，卡组限 1 张)",
 		"target_type": "目标类型：self(自身) / single_enemy(单个敌人) / single_ally(单个友方) / all_enemies(全体敌人)",
 		"tags": "标签数组，用于卡牌检索和流派归类",
 		"treated_as": "视为标签（被视为某标签但不真正拥有），通常留空",
 		"effects": "效果数组，每张卡牌可以有多个效果",
 		"upgrade": "升级后的数据（可选），结构和普通卡牌相同，只覆盖需要变化的字段"
 	},
-
 	"_comment_extensibility": "========== 可扩展架构 ==========",
 	"_comment_extensibility_text": "效果系统采用'字典注册模式'，详见 scripts/battle/effect_resolver.gd",
 	"_comment_how_to_add_effect": [
@@ -25,7 +24,6 @@
 		"  [{\"effect_type\": \"apply_buff\", \"buff_id\": \"strength\", \"value\": 3},",
 		"   {\"effect_type\": \"damage\", \"base_stat\": \"strength\", \"multiplier\": 1.0}]"
 	],
-
 	"_comment_effects": "========== 可用的 effect_type ==========",
 	"_comment_effect_types": {
 		"damage": {
@@ -52,7 +50,7 @@
 			"参数": "value: 提升值"
 		},
 		"damage_boost": {
-			"说明": "永久攻击力提升（直接增加 base_strength）",
+			"说明": "施加力量 buff（永久，每次攻击 +层数）",
 			"参数": "value: 提升值"
 		},
 		"skip_attack": {
@@ -67,7 +65,6 @@
 			"说明": "本回合攻击无视目标护甲",
 			"参数": "value: 固定填 1"
 		},
-
 		"draw": {
 			"说明": "抽牌",
 			"参数": "value: 抽牌数量"
@@ -112,30 +109,28 @@
 			"参数": "card_id: 卡牌id"
 		}
 	},
-
 	"_comment_buff_ids": "========== 可用的 buff_id ==========",
 	"_comment_buffs": {
 		"strength": "力量：攻击时附加层数点伤害（永久）",
-
 		"weak": "虚弱：造成的最终伤害 ×0.75（持续2回合）",
 		"vulnerable": "易伤：受到的伤害 ×1.5（持续2回合）",
 		"poison": "中毒：每回合结束时受到层数点伤害",
 		"regen": "再生：每回合开始时恢复层数点生命"
 	},
-
 	"_comment_description_placeholder": "========== description 占位符用法 ==========",
 	"_comment_placeholder_example": "如果 effect 中有 \"scaling_key\": \"damage\" 且 value 为 5，则 description 中的 {damage} 会被替换为显示'5'",
 	"_comment_placeholder_example2": "例如: \"description\": \"造成 {damage} 点伤害\" + 对应 effect 中 \"scaling_key\": \"damage\" → 显示为 \"造成 5 点伤害\"",
-
 	"_comment_example": "========== 以下是一个完整示例 ==========",
-
 	"id": "模板示例",
 	"name": "模板示例",
 	"type": "attack",
 	"description": "造成 {dmg} 点伤害，获得3点护甲",
 	"rarity": "common",
 	"target_type": "single_enemy",
-	"tags": ["Attack", "Basic"],
+	"tags": [
+		"Attack",
+		"Basic"
+	],
 	"treated_as": [],
 	"effects": [
 		{
@@ -162,5 +157,6 @@
 				"value": 5
 			}
 		]
-	}
+	},
+	"effect_kind": "attack"
 }

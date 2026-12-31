@@ -1,7 +1,7 @@
 # assets/ 素材包清单（阶段 3，只列不删）
 
 > 生成：2026-11-29
-> 方法：扫 `assets/` 下每个子目录 → 统计体积/文件数 → 在 `scripts/ scenes/ ui/ data/ assets/ art_assets/ doc/`
+> 方法：扫 `assets/` 下每个子目录 → 统计体积/文件数 → 在 `scripts/ scenes/ ui/ data/ assets/ doc/`
 > 的 174 个文本文件里按「目录名 + 目录内文件名样本」grep `res://` 与裸文件名。
 > **本轮不删任何东西。**
 
@@ -23,10 +23,10 @@
 | 2 | `assets/Free - Raven Fantasy Icons/` | **13161** | **12.4 MB** | ✅ | **0** | **归档**（图标集，代码里一处都没用；13161 个文件会让 Godot 导入很慢） |
 | 3 | `assets/fonts/` | 2 | 4.5 MB | ✅ | 1 | **留**（`ui/theme.tres` 用） |
 | 4 | `assets/IconGodotNode/` | 1306 | 728 KB | ✅ | **0** | **可删**（Godot 编辑器图标集，游戏运行用不到） |
-| 5 | `assets/bg/` | 6 | 31 KB | ❌ | 35 | **留**（`art_assets/bg/README.md`、卡框 preset 引用；**不在 git**） |
+| 5 | `assets/bg/` | 6 | 31 KB | ❌ | 35 | **留**（`assets/bg/README.md`、卡框 preset 引用；**不在 git**） |
 | 6 | `assets/ui/` | 30 | 17 KB | ❌ | 54 | **留**（像素 UI 素材 + `palette.json`；**不在 git**） |
 | 7 | `assets/ai_generate/` | 0 | 0 | ❌ | 0 | 空目录，可删 |
-| 8 | `assets/audio/` | 0 | 0 | ✅ | 1（只剩文档提） | 空目录（wav 上轮已删，presets 在 `art_assets/sfx/presets`） |
+| 8 | `assets/audio/` | 0 | 0 | ✅ | 1（只剩文档提） | 空目录（wav 上轮已删，presets 在 `assets/sfx/presets`） |
 | 9 | `assets/fx/` | 0 | 0 | ✅ | 9（只剩 presets 文档提） | 空目录（帧图上轮已删） |
 
 ## 2. 重点两项的引用证据
@@ -39,7 +39,7 @@ scripts/ui_style.gd:97-137   32 条硬编码路径：
   Starfields/Starfield_01..08-1024x1024.png
 doc/map-ui-spec.md           提到这套图作历史背景
 ```
-- 现在的界面已经改用**像素背景**（`art_assets/backgrounds/*` + `art_assets/draft/*_bg_px.png`）
+- 现在的界面已经改用**像素背景**（`assets/backgrounds/*` + `assets/draft/*_bg_px.png`）
 - 但这 32 条路径还在 `ui_style.gd` 的 `NEBULA_* / STARFIELDS` 常量里，`UIStyle` 的随机背景接口还指着
 - **建议**：先把 `ui_style.gd` 的星云常量删掉/改成像素背景，再删这套图。**本轮不动**。
 

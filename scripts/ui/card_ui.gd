@@ -35,12 +35,15 @@ var drag_exited_hand: bool = false    ## 拖拽是否已离开手牌区域
 var is_select_mode: bool = false      ## 是否处于选择模式
 var is_playing_animation: bool = false ## 打出动画播放中（飞向中央/弃牌堆时阻止悬停干扰）
 var is_selected: bool = false         ## 短按选中状态：放大悬停于原位，等待再次点击打出或拖动
+var is_preview: bool = false          ## 只读展示模式（卡库/选牌用）：不拖拽、不悬停动画，只发 card_clicked
 
 ## 目标选择交互参数
 const DRAG_SPRING_FACTOR := 0.3      ## 小范围拖动弹簧系数（卡牌移动量/鼠标移动量）
 const TARGET_TRIGGER_DIST := 60.0    ## 触发目标瞄准模式的拖动距离阈值
-const SELECTED_SCALE := 1.35         ## 选中状态缩放
+const SELECTED_SCALE := 2.0          ## 选中状态缩放（只能整倍，和悬停同档）
 const SELECTED_UP_OFFSET := 50.0     ## 选中状态上移距离（像素）
+const HOVER_SCALE := 2.0             ## 悬停放大：只能整倍。12px 字 ×2 = 24px（zpix 清晰档）；1.5 → 18px 无档、必花
+const HOVER_LIFT := 32.0             ## 悬停抬升 32px（2px 倍数）+ 置顶，保证被邻卡压住的文字看得全
 var drag_start_global_pos: Vector2   ## 拖拽起始时卡牌的全局位置
 
 ## 交互信号
@@ -55,7 +58,7 @@ signal target_mode_paused(card: CardData)                        ## 目标瞄准
 signal card_play_requested(card: CardData)                       ## 请求直接打出（无需目标）
 
 ## 卡牌类型对应颜色（深色系，保证白色文字可读）
-const CARD_BG_COLOR := Color(0.13, 0.14, 0.18, 1.0)   ## 卡面统一底色（深色）
+const CARD_BG_COLOR := Color(0.078431, 0.070588, 0.101961, 1.0)   ## 卡身 = palette PANEL（INK 亮 1 阶，比战斗背景亮 1 阶）
 
 ## 当前正在交互的卡牌实例（按下/拖拽/选中/瞄准目标时设置）
 ## 其他卡牌在悬停时检查此变量，避免拖动中误放大其他卡牌
@@ -81,6 +84,45 @@ func _setup_signals():
 	mouse_exited.connect(_on_mouse_exited)
 
 ## 根据 CardData 设置卡牌显示内容
+## 只读展示模式：关掉拖拽/点击飞行/悬停动画，只保留渲染 + card_clicked
+func set_preview(preview: bool = true, preview_scale: float = 1.0) -> void:
+	is_preview = preview
+	if preview:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		pivot_offset = Vector2.ZERO
+		scale = Vector2(preview_scale, preview_scale)
+		# 卡内子节点全部 IGNORE：让点击/悬停落到外层的 holder 上（否则事件被吃掉）
+		_set_children_mouse_ignore(self)
+
+
+## 递归把子 Control 的 mouse_filter 设 IGNORE（预览用：事件要穿透到 holder）
+func _set_children_mouse_ignore(node: Node) -> void:
+	for ch in node.get_children():
+		if ch is Control:
+			(ch as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_set_children_mouse_ignore(ch)
+
+
+## 静态工厂：造一张只读卡。**只有 1.0 这一档**（160x210）——
+## 像素字体没有 6px 档，缩放会让 12px 字糊掉，所以卡永远是全尺寸。
+static func make_preview(card: CardData) -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(130, 170)
+	holder.size = holder.custom_minimum_size
+	holder.mouse_filter = Control.MOUSE_FILTER_STOP   # 事件落在 holder，由调用方接 gui_input
+	var scene: PackedScene = load("res://scenes/Card.tscn")
+	if scene == null:
+		return holder
+	var inst := scene.instantiate()
+	holder.add_child(inst)
+	if inst.has_method("setup"):
+		inst.setup(card)
+	if inst.has_method("set_preview"):
+		inst.set_preview(true, 1.0)
+	inst.mouse_filter = Control.MOUSE_FILTER_IGNORE   # 卡片本体不吃事件，交给 holder
+	return holder
+
+
 func setup(card: CardData, pm: PlayerManager = null):
 	card_data = card
 	player_manager = pm
@@ -125,10 +167,10 @@ func setup(card: CardData, pm: PlayerManager = null):
 		else:
 			art_rect.visible = false
 	
-	size = Vector2(160, 210)
+	size = Vector2(130, 170)
 	pivot_offset = Vector2(size.x / 2.0, size.y)  # 以底边中点为轴：扇形旋转与悬浮放大都更自然
 	original_position = position
-	original_scale = Vector2(0.72, 0.72)
+	original_scale = Vector2(HandLayoutPresets.CARD_SCALE, HandLayoutPresets.CARD_SCALE)  # 口径在 hand_layout_presets.gd
 	scale = original_scale
 
 ## 获取卡牌描述文字（如果效果涉及玩家属性则动态计算显示值）
@@ -195,16 +237,10 @@ func _set_rarity(rarity: String) -> void:
 	lbl.text = UIStyle.rarity_cn(rarity)
 	lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
 
-## 加载稀有度对应的卡框 PNG（叠加在最上层，中心透明不遮挡内容）
+## 加载稀有度对应的卡框 PNG（80x105 dw，显示时 2 倍最近邻；中心透明不遮挡内容）
+## 路径口径在 UIStyle.rarity_frame_path()，别再在这里写 match。
 func _set_frame_art(rarity: String) -> void:
-	var frame_path := "res://art_assets/frames/frame_basic.png"
-	match rarity:
-		"uncommon":
-			frame_path = "res://art_assets/frames/frame_uncommon.png"
-		"rare":
-			frame_path = "res://art_assets/frames/frame_rare.png"
-		"epic":
-			frame_path = "res://art_assets/frames/frame_epic.png"
+	var frame_path := UIStyle.rarity_frame_path(rarity)
 
 	var frame_rect := get_node_or_null("FrameArt") as TextureRect
 	if frame_rect:
@@ -244,19 +280,21 @@ func _animate_hover(hover: bool):
 	else:
 		z_index = 0
 
-	var target_scale = Vector2(1.3, 1.3) if hover else original_scale
-	var target_rotation = 0.0 if hover else original_rotation
+	var target_pos = original_position + Vector2(0, -HOVER_LIFT) if hover else original_position
 	var target_modulate = Color(1.05, 1.05, 1.0, 1.0) if hover else Color.WHITE
 
+	# 做法 A：scale **瞬间跳变**（1.0 ↔ 2.0，绝不过中间倍率），
+	# 只有位置/旋转/明度做 80ms 补间（这些是连续量，平滑不出灰边）。
+	scale = Vector2(HOVER_SCALE, HOVER_SCALE) if hover else original_scale
+	rotation_degrees = 0.0 if hover else original_rotation
 	var tween = create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(self, "scale", target_scale, 0.12).set_ease(Tween.EASE_OUT)
-	tween.tween_property(self, "rotation_degrees", target_rotation, 0.12).set_ease(Tween.EASE_OUT)
-	tween.tween_property(self, "modulate", target_modulate, 0.12).set_ease(Tween.EASE_OUT)
+	tween.tween_property(self, "position", target_pos, 0.08).set_ease(Tween.EASE_OUT)
+	tween.tween_property(self, "modulate", target_modulate, 0.08).set_ease(Tween.EASE_OUT)
 
 ## 处理此节点范围内的鼠标输入事件（类似 Unity UI 的 OnPointerDown/Up）
 ## 新交互逻辑（更丝滑的拖拽体验）：
-## 1. 左键按下 → 卡牌放大至 1.55（看清文本），记录起始位置
+## 1. 左键按下 → 卡牌放大至 1.5（看清文本），记录起始位置
 ## 2. 鼠标移动超过 10px → 进入拖拽模式（卡牌跟随鼠标）
 ## 3. 短按（未拖拽）释放 → 进入选中状态（保持放大），再次点击打出
 ## 4. 拖拽中释放：
@@ -267,6 +305,10 @@ func _animate_hover(hover: bool):
 ## 6. 选中状态下再次点击：不需要目标直接打出，需要目标进入箭头瞄准
 ## 7. 右键 → 取消当前操作
 func _gui_input(event: InputEvent):
+	if is_preview:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			card_clicked.emit(card_data)
+		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
@@ -307,6 +349,8 @@ func _gui_input(event: InputEvent):
 ## - 鼠标移动超过阈值 → 进入拖拽
 ## - 拖拽中：不需要目标跟随鼠标；需要目标区域内跟随、拖出区域回原位+箭头瞄准
 func _input(event: InputEvent):
+	if is_preview:
+		return
 	if not (is_pressed or is_awaiting_target or is_selected):
 		return
 	
@@ -421,7 +465,7 @@ func _enter_selected_state():
 	press_tween = create_tween()
 	press_tween.set_parallel(true)
 	press_tween.tween_property(self, "position", selected_pos, 0.18).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	press_tween.tween_property(self, "scale", Vector2(SELECTED_SCALE, SELECTED_SCALE), 0.18).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	scale = Vector2(SELECTED_SCALE, SELECTED_SCALE)   # 选中直接换 2.0，不做补间
 	press_tween.tween_property(self, "rotation_degrees", 0.0, 0.18).set_ease(Tween.EASE_OUT)
 	press_tween.tween_property(self, "modulate", Color(1.15, 1.08, 0.7, 1.0), 0.18).set_ease(Tween.EASE_OUT)
 
@@ -450,7 +494,7 @@ func _enter_target_aim_mode_from_drag():
 	press_tween = create_tween()
 	press_tween.set_parallel(true)
 	press_tween.tween_property(self, "position", selected_pos, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	press_tween.tween_property(self, "scale", Vector2(SELECTED_SCALE, SELECTED_SCALE), 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	scale = Vector2(SELECTED_SCALE, SELECTED_SCALE)   # 选中直接换 2.0，不做补间
 	press_tween.tween_property(self, "rotation_degrees", 0.0, 0.12).set_ease(Tween.EASE_OUT)
 
 	# 通知 ui_controller 显示箭头、高亮目标
@@ -479,6 +523,8 @@ func _exit_target_aim_to_drag(mouse_pos: Vector2):
 	target_mode_paused.emit(card_data)
 
 func _on_mouse_entered():
+	if is_preview:
+		return
 	is_hovered = true
 	mouse_inside = true
 	# 如果其他卡牌正在交互（按下/拖拽/选中/瞄准），不播放悬停动画
@@ -489,6 +535,8 @@ func _on_mouse_entered():
 	_show_buff_tooltip()
 
 func _on_mouse_exited():
+	if is_preview:
+		return
 	is_hovered = false
 	mouse_inside = false
 	# 如果其他卡牌正在交互，不播放悬停动画
@@ -505,7 +553,7 @@ func _needs_target() -> bool:
 	var target_type = card_data.target_type
 	return target_type == "single_enemy" or target_type == "single_ally"
 
-## 按下动画：放大至 1.55（看清文本），摆正，轻微高亮
+## 按下动画：放大至 1.5（看清文本），摆正，轻微高亮
 func _animate_press_down():
 	if press_tween and press_tween.is_valid():
 		press_tween.kill()
@@ -536,7 +584,7 @@ func _cancel_press():
 	press_tween.tween_property(self, "position", original_position, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	press_tween.tween_property(self, "rotation_degrees", original_rotation, 0.2).set_ease(Tween.EASE_OUT)
 
-## 开始拖拽：发射信号，播放拖拽动画（放大至 1.55，不再飞向中央）
+## 开始拖拽：发射信号，播放拖拽动画（放大至 1.5，不再飞向中央）
 func start_drag():
 	is_dragging = true
 	drag_exited_hand = false

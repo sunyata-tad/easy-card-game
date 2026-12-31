@@ -17,5 +17,7 @@
 			"max_hp_gain": 5
 		}
 	],
-	"cost": 2
+	"cost": 2,
+	"art": "res://assets/cards/card_贪食_art.png",
+	"effect_kind": "attack"
 }

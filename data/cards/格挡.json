@@ -17,5 +17,6 @@
 			"value": 5
 		}
 	],
-	"art": "res://art_assets/pixel/card_gedang.png"
+	"art": "res://assets/cards/card_格挡_art.png",
+	"effect_kind": "defense"
 }

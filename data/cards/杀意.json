@@ -15,6 +15,7 @@
 			"effect_type": "intent_damage"
 		}
 	],
-	"art": "",
-	"cost": 2
+	"art": "res://assets/cards/card_杀意_art.png",
+	"cost": 2,
+	"effect_kind": "attack"
 }

@@ -13,19 +13,25 @@ const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 
 var map_controller: MapController
 
-@onready var location_label: Label = $MainVBox/TopSection/Header/LocationLabel
-@onready var description_label: Label = $MainVBox/TopSection/InfoContainer/LocationInfoPanel/DescriptionLabel
-@onready var status_button: Button = $MainVBox/TopSection/Header/StatusButton
-@onready var relic_button: Button = $MainVBox/TopSection/Header/RelicButton
-@onready var settings_button: Button = $MainVBox/TopSection/Header/SettingsButton
-@onready var interactables_container: HBoxContainer = $MainVBox/InteractablesSection/InteractablesContainer
-@onready var log_container: VBoxContainer = $MainVBox/LogSection/LogScroll/LogContainer
-@onready var interaction_panel: VBoxContainer = $MainVBox/TopSection/InfoContainer/InteractionPanel
-@onready var location_info_panel: VBoxContainer = $MainVBox/TopSection/InfoContainer/LocationInfoPanel
+## ===== 固定层节点（2026-12-06 重排：任何一层的内容变化都不许推挤其它层） =====
+@onready var location_label: Label = $Header/LocationLabel                       ## 顶栏中间 = 地图名
+@onready var location_name_label: Label = $InfoPanel/InfoVBox/NameRow/LocationNameLabel  ## 信息区第一行 = 当前地点名
+@onready var description_label: Label = $InfoPanel/InfoVBox/DescScroll/DescriptionLabel
+@onready var status_button: Button = $Header/StatusButton
+@onready var relic_button: Button = $Header/RelicButton
+@onready var settings_button: Button = $Header/SettingsButton
+@onready var overview_button: Button = $Header/OverviewButton
+@onready var links_header: Label = $InfoPanel/InfoVBox/LinksRow/LinksHeader
+@onready var interactables_container: HBoxContainer = $InfoPanel/InfoVBox/LinksRow/InteractablesContainer
+@onready var log_container: VBoxContainer = $LogPanel/LogScroll/LogContainer
+@onready var log_panel: Panel = $LogPanel
 
-@onready var node_container: Control = $MainVBox/MapSection/NodeContainer
+@onready var map_stage: Control = $MapStage
+@onready var node_container: Control = $MapStage/NodeContainer
 var active_nodes: Dictionary = {}
 var is_animating: bool = false
+var _pending_location_data: Dictionary = {}
+var _action_popup: Control = null   ## 交互弹窗（点"这里有"的单位后弹出；不覆盖地点介绍）
 
 @onready var status_panel: PanelContainer = $StatusPanel
 @onready var status_panel_content: VBoxContainer = $StatusPanel/StatusPanelContent
@@ -36,6 +42,13 @@ var _scroll_pending: bool = false
 const STATUS_PANEL_HEIGHT := 420
 
 const RELIC_LIST_PANEL := preload("res://scenes/RelicListPanel.tscn")
+## 背包悬浮窗 / 战斗结算悬浮窗（雏形，见 doc/items-and-progression.md §2/§4）
+## headless 下 class_name 类缓存可能没刷新，按项目惯例用 preload 引用
+const INVENTORY_OVERLAY := preload("res://scripts/ui/inventory_overlay.gd")
+const VICTORY_REWARD_OVERLAY := preload("res://scripts/ui/victory_reward_overlay.gd")
+const INTERACTABLE_POPUP := preload("res://scripts/ui/interactable_popup.gd")
+
+var character_button: Button = null   ## 顶栏「角色」入口（运行时加进 Header，不改场景布局）；打开角色悬浮窗
 
 const BTN_W := 100
 const BTN_H := 34
@@ -55,6 +68,32 @@ func _ready():
 	battle_requested.connect(_on_battle_request_internal)
 	
 	_setup_ui()
+	_maybe_show_victory_rewards()
+	# 舞台尺寸变化时按新坐标重排（固定层之后基本只在窗口尺寸变化时触发）
+	map_stage.resized.connect(_on_nodes_area_resized)
+
+
+## 舞台尺寸变化：九宫格按当前容器重排（动画中不动，结束后自己会对齐）
+func _on_nodes_area_resized() -> void:
+	if is_animating:
+		return
+	if active_nodes.is_empty():
+		return
+	_reposition_nodes()
+
+
+## 地点名：直接用九宫格上这个地点的显示名（见 _display_location_name），不再用"塔门"占位。
+
+
+## 顶栏标题 = 地图名（数据里的 name；无尽模式没有固定地图名，就固定"试炼之塔"）
+func _map_title() -> String:
+	if map_controller == null:
+		return "试炼之塔"
+	var d: Dictionary = map_controller.current_map_data
+	var n: String = str(d.get("name", "")) if not d.is_empty() else ""
+	if n.is_empty() or n == "无尽挑战" or n == "endless":
+		return "试炼之塔"
+	return n
 
 
 func _process(_delta: float) -> void:
@@ -65,8 +104,15 @@ func _process(_delta: float) -> void:
 			scroll.scroll_vertical = scroll.get_v_scroll_bar().max_value
 
 func _setup_ui():
-	if UIStyle:
-		UIStyle.add_background(self, "map")
+	_create_character_button()
+	_add_map_background()
+	_style_header_buttons()
+
+	# 文字层级（C-29）：地图名=金、地点名=近白、描述=正文暖灰、小节标签=次要灰
+	location_label.add_theme_color_override("font_color", PixelStyle.GOLD_L)
+	location_name_label.add_theme_color_override("font_color", PixelStyle.TEXT_PRIMARY)
+	description_label.add_theme_color_override("font_color", PixelStyle.TEXT_BODY)
+	links_header.add_theme_color_override("font_color", PixelStyle.TEXT_SECONDARY)
 	
 	status_button.pressed.connect(_on_status_pressed)
 	UIStyle.attach_button_anim(status_button)
@@ -77,9 +123,70 @@ func _setup_ui():
 	settings_button.pressed.connect(_on_settings_pressed)
 	UIStyle.attach_button_anim(settings_button)
 	
-	var overview_btn = $MainVBox/TopSection/Header/OverviewButton
+	var overview_btn = overview_button
 	overview_btn.pressed.connect(_on_map_overview_pressed)
 	UIStyle.attach_button_anim(overview_btn)
+
+	# 升级显示：只打日志（升级奖励暂不生效，见 doc/items-and-progression.md §3）
+	if GameData and not GameData.leveled_up.is_connected(_on_leveled_up):
+		GameData.leveled_up.connect(_on_leveled_up)
+
+	_style_log_panel()
+
+
+## 升级了：在地图日志里打一行（奖励表待启用）
+func _on_leveled_up(level: int) -> void:
+	_on_log_message("升级了！Lv.%d（升级奖励暂未启用）" % level)
+
+
+## 背景：map_bg_v1.png 原尺寸居中铺放（1152×648 与屏幕同尺寸 → 不拉伸、不裁切）
+func _add_map_background() -> void:
+	var path := "res://assets/backgrounds/map_bg_v3.png"
+	if not ResourceLoader.exists(path):
+		UIStyle.add_background(self, "map", 0.6)
+		return
+	var tex := TextureRect.new()
+	tex.name = "MapBgArt"
+	tex.texture = load(path)
+	tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex.stretch_mode = TextureRect.STRETCH_SCALE      # 原图与屏幕同尺寸 → 1:1，等效"原尺寸居中"
+	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(tex)
+	move_child(tex, 0)
+
+
+## 顶栏按钮：d 方案小牌匾（2dw 边 + 内 1dw 高光条）
+func _style_header_buttons() -> void:
+	for btn in [status_button, relic_button, character_button, settings_button, overview_button]:
+		if btn == null:
+			continue
+		var sb := PixelScreenKit.frame()
+		sb.content_margin_left = 6
+		sb.content_margin_right = 6
+		for st in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, sb)
+		btn.add_theme_color_override("font_color", PixelStyle.TEXT_PRIMARY)
+		btn.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
+		var line := ColorRect.new()          # 内高光条
+		line.color = PixelStyle.FACE
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		line.offset_left = 4
+		line.offset_right = -4
+		line.offset_top = 4
+		line.offset_bottom = 5
+		btn.add_child(line)
+
+
+## 日志框像素边框：面板位置/尺寸固定写在场景里，这里只套样式（不再等 10 帧量 rect）
+func _style_log_panel() -> void:
+	if log_panel == null:
+		return
+	var sb := PixelScreenKit.frame()
+	sb.bg_color = Color(PixelStyle.INK, 0.86)
+	log_panel.add_theme_stylebox_override("panel", sb)
 
 
 
@@ -95,25 +202,56 @@ func _get_direction_offset(dir_name: String) -> Vector2:
 		"south_west": return Vector2(-(BTN_W + GAP_X), BTN_H + GAP_Y)
 		_: return Vector2.ZERO
 
+const MAP_ICON_DIR := "res://assets/map/"
+
+## 节点按钮：像素皮（深底 + 2dw 金边 + 12 号字居中）+ 右侧 16x16 类型图标
+## reachable=false（被敌人挡住）→ 变灰且不可点（旧版是亮着能点、点了才在日志里报错）
 func _create_node(location_id: String, location_data: Dictionary, pos: Vector2, is_current: bool) -> Button:
 	var btn = Button.new()
 	btn.size = Vector2(BTN_W, BTN_H)
-	btn.add_theme_font_size_override("font_size", 14)
 	btn.position = pos
 	btn.modulate.a = 0.0
-	
-	var name = location_data.get("name", location_id)
-	btn.text = name
-	
+	btn.text = location_data.get("name", location_id)
+	btn.add_theme_font_size_override("font_size", PixelStyle.FONT_BODY)
+
+	var reachable: bool = location_data.get("reachable", true)
+	var box := PixelScreenKit.frame(PixelStyle.GOLD_D if reachable else PixelStyle.INK)
+	box.content_margin_left = 8
+	box.content_margin_right = 24
+	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+		btn.add_theme_stylebox_override(state, box)
+
+	# 文字色决定图标色：图标统一 modulate 成和文字同色（不改 PNG 本身）
+	var text_color: Color = PixelStyle.TEXT_BUTTON
+	if is_current:
+		text_color = PixelStyle.GOLD_L
+	elif not reachable:
+		text_color = PixelStyle.TEXT_SECONDARY
 	if is_current:
 		btn.disabled = true
-		btn.add_theme_color_override("font_color", Color(1, 0.8, 0.2, 1))
-		btn.add_theme_color_override("font_disabled_color", Color(1, 0.8, 0.2, 1))
+		btn.add_theme_color_override("font_color", text_color)
+		btn.add_theme_color_override("font_disabled_color", text_color)
+	elif not reachable:
+		btn.disabled = true
+		btn.add_theme_color_override("font_color", text_color)
+		btn.add_theme_color_override("font_disabled_color", text_color)
 	else:
 		btn.disabled = false
-		btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9, 1))
+		btn.add_theme_color_override("font_color", text_color)
 		btn.pressed.connect(_on_node_pressed.bind(location_id))
-	
+
+	var kind: String = str(location_data.get("type", ""))
+	var icon_path := MAP_ICON_DIR + "icon_%s.png" % kind
+	if not kind.is_empty() and ResourceLoader.exists(icon_path):
+		var icon := TextureRect.new()
+		icon.texture = load(icon_path)
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.modulate = text_color
+		icon.position = Vector2(BTN_W - 22, (BTN_H - 16) / 2.0)
+		icon.size = Vector2(16, 16)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(icon)
+
 	node_container.add_child(btn)
 	UIStyle.attach_button_anim(btn)
 	return btn
@@ -144,11 +282,101 @@ func request_select_node(location_id: String) -> Dictionary:
 			return {"ok": true, "code": "ok"}
 	return {"ok": false, "code": "not_found"}
 
+const GRID_CENTER := Vector2(576, 297)   ## v8/v9 口径：九宫格中心固定在屏幕 (576, 297)
+
+## 九宫格连线层：NodeContainer 的第一个子节点（垫在按钮下面），硬边像素路
+var _road_layer: Control = null
+
+
+func _ensure_road_layer() -> void:
+	if _road_layer != null and is_instance_valid(_road_layer):
+		return
+	_road_layer = Control.new()
+	_road_layer.name = "RoadLayer"
+	_road_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_road_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_road_layer.draw.connect(_on_road_draw)
+	node_container.add_child(_road_layer)
+	node_container.move_child(_road_layer, 0)
+
+
+## 九宫格连线：数据只来自 MapController.get_link_pairs()（真实连接），
+## 绘制在动画期间逐帧重画（端点读按钮当前 position）→ 线永远跟着节点走。
+var _link_pairs: Array = []        ## [{a: String, b: String, reachable: bool}]
+
+
+func _refresh_roads() -> void:
+	_link_pairs.clear()
+	if map_controller != null:
+		for pair in map_controller.get_link_pairs():
+			_link_pairs.append({"a": pair[0], "b": pair[1], "reachable": _link_is_reachable(pair[0], pair[1])})
+	if _road_layer != null and is_instance_valid(_road_layer):
+		_road_layer.queue_redraw()
+
+
+## 这条连线是否通向"可到达"（能走）的地点：两端任一端 reachable 就算亮
+func _link_is_reachable(a: String, b: String) -> bool:
+	for cell in map_controller.get_location_grid():
+		var cid := str(cell.get("id", ""))
+		if (cid == a or cid == b) and bool(cell.get("reachable", false)):
+			return true
+	return false
+
+
+## 画路：只画真实连接；节点中心到中心（节点不透明，会盖住线头，平移时不会断）
+func _on_road_draw() -> void:
+	if _road_layer == null or not is_instance_valid(_road_layer):
+		return
+	for link in _link_pairs:
+		var na = active_nodes.get(link["a"])
+		var nb = active_nodes.get(link["b"])
+		if na == null or nb == null:
+			continue
+		if not is_instance_valid(na.btn) or not is_instance_valid(nb.btn):
+			continue
+		var pa: Vector2 = na.btn.position + Vector2(BTN_W, BTN_H) * 0.5
+		var pb: Vector2 = nb.btn.position + Vector2(BTN_W, BTN_H) * 0.5
+		var col: Color = PixelStyle.GOLD_D if bool(link["reachable"]) else Color8(58, 58, 68)
+		_draw_pixel_road(pa, pb, col)
+
+
+## 硬边像素路：8 方位都走中心到中心；正交直走，斜向 2px 阶梯（每 2px 一段，y 对齐 2px）
+func _draw_pixel_road(a: Vector2, b: Vector2, color: Color) -> void:
+	var dx := b.x - a.x
+	var dy := b.y - a.y
+	var w := 4.0
+	if absf(dy) < 2.0:
+		var x0 := roundf(minf(a.x, b.x) / 2.0) * 2.0
+		var x1 := roundf(maxf(a.x, b.x) / 2.0) * 2.0
+		var y0 := roundf(a.y / 2.0) * 2.0
+		_road_layer.draw_rect(Rect2(x0, y0 - w * 0.5, x1 - x0, w), color)
+		return
+	if absf(dx) < 2.0:
+		var ya := roundf(minf(a.y, b.y) / 2.0) * 2.0
+		var yb := roundf(maxf(a.y, b.y) / 2.0) * 2.0
+		var xc := roundf(a.x / 2.0) * 2.0
+		_road_layer.draw_rect(Rect2(xc - w * 0.5, ya, w, yb - ya), color)
+		return
+	var steps := maxi(int(absf(dx) / 2.0), 1)
+	var step_y := dy / float(steps)
+	var prev_y := roundf(a.y / 2.0) * 2.0
+	var y := a.y
+	for i in steps:
+		var x0 := a.x + signf(dx) * 2.0 * i
+		y += step_y
+		var yq := roundf(y / 2.0) * 2.0
+		var top := minf(prev_y, yq) - w * 0.5
+		var seg_h := absf(yq - prev_y) + w
+		_road_layer.draw_rect(Rect2(roundf(x0 / 2.0) * 2.0, top, 2.0, seg_h), color)
+		prev_y = yq
+
+
+## 九宫格中心：固定布局之后容器不再随内容浮动，直接用常量反算（不再读 global_position）
+## GRID_CENTER 是屏幕坐标；MapStage 从屏幕 y = MAP_STAGE_TOP 开始，NodeContainer 铺满舞台。
+const MAP_STAGE_TOP := 196.0
+
 func _get_center_pos() -> Vector2:
-	var container_size = node_container.size
-	if container_size.x < 1 or container_size.y < 1:
-		container_size = Vector2(get_viewport_rect().size.x, 280)
-	return container_size / 2 - Vector2(BTN_W, BTN_H) / 2
+	return GRID_CENTER - Vector2(0, MAP_STAGE_TOP) - Vector2(BTN_W, BTN_H) / 2
 
 func _get_grid_position(grid_index: int, center_pos: Vector2) -> Vector2:
 	if grid_index == 4:
@@ -173,25 +401,56 @@ func _refresh_nodes() -> void:
 		if node.btn and is_instance_valid(node.btn):
 			node.btn.queue_free()
 	active_nodes.clear()
-	
+
 	var grid = map_controller.get_location_grid()
 	var center_pos = _get_center_pos()
-	
+	_ensure_road_layer()
+
 	for i in grid.size():
 		var cell = grid[i]
 		var loc_id = cell.get("id", "")
 		if loc_id.is_empty():
 			continue
-		
+
 		var pos = _get_grid_position(i, center_pos)
 		var is_current = cell.get("is_current", false)
-		var location_data = {"name": cell.get("name", loc_id)}
-		var btn = _create_node(loc_id, location_data, pos, is_current)
-		
+		# 直接把格子数据交给 _create_node：里面有 name / type / reachable
+		var btn = _create_node(loc_id, cell, pos, is_current)
+		btn.modulate.a = 0.0
 		var tween = create_tween()
 		tween.tween_property(btn, "modulate:a", 1.0, 0.2).set_ease(Tween.EASE_OUT)
-		
+
 		active_nodes[loc_id] = {"btn": btn, "base_pos": pos}
+
+	_refresh_roads()
+	_deferred_relayout()
+
+
+## 布局稳定后按最终坐标再对齐一次（窗口尺寸变化 / 首帧）
+func _deferred_relayout() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_animating:
+		return
+	_reposition_nodes()
+
+
+func _reposition_nodes() -> void:
+	if map_controller == null:
+		return
+	var grid = map_controller.get_location_grid()
+	var center_pos = _get_center_pos()
+	for i in grid.size():
+		var cell = grid[i]
+		var lid := str(cell.get("id", ""))
+		if lid.is_empty() or not active_nodes.has(lid):
+			continue
+		var nd: Dictionary = active_nodes[lid]
+		var p := _get_grid_position(i, center_pos)
+		nd["base_pos"] = p
+		if nd["btn"] and is_instance_valid(nd["btn"]):
+			nd["btn"].position = p
+	_refresh_roads()
 
 func _update_location_grid():
 	_refresh_nodes()
@@ -216,8 +475,7 @@ func receive_data(data: Dictionary) -> void:
 			map_controller.mark_layer_cleared(cleared_layer)
 		var location_data = map_controller.get_current_location_data()
 		if not location_data.is_empty():
-			location_label.text = location_data.get("name", "未知地点")
-			description_label.text = location_data.get("description", "")
+			_apply_location_data(location_data)
 			_update_location_grid()
 			_update_interactables()
 	else:
@@ -229,18 +487,45 @@ func receive_data(data: Dictionary) -> void:
 	# 连接 GameData 信号实现状态栏实时刷新
 	_refresh_status_on_signal()
 
+## 地点内容 → 信息区（名称 + 描述）；高度固定
+func _apply_location_data(location_data: Dictionary) -> void:
+	location_label.text = _map_title()
+	location_name_label.text = _display_location_name(location_data)
+	description_label.text = str(location_data.get("description", ""))
+
+## 信息区第一行的地点名：直接显示这个地点在九宫格上的名字（无尽模式是"第 N 层·类型"、正常地图是真实地名）。
+## 旧版对所有节点都写"塔门"，所有地点同名——已废弃。
+func _display_location_name(location_data: Dictionary) -> String:
+	if map_controller != null:
+		var grid: Array = map_controller.get_location_grid()
+		if grid.size() > 4:
+			var center_name := str(grid[4].get("name", "")).strip_edges()
+			if not center_name.is_empty():
+				return center_name
+	var raw := str(location_data.get("name", "")).strip_edges()
+	return raw if not raw.is_empty() else "未知地点"
+
 func _on_location_changed(location_data: Dictionary):
-	location_label.text = location_data.get("name", "未知地点")
-	description_label.text = location_data.get("description", "")
-	
-	interaction_panel.visible = false
-	location_info_panel.visible = true
-	
-	if not is_animating:
-		_update_location_grid()
-	_update_interactables()
+	_pending_location_data = location_data
 	if not map_controller.test_mode:
 		SaveManager.save_map_state()
+	# 动画中先不动 UI 内容（高度虽然固定，文字在平移中途换掉也会闪）；动画结束再贴上去
+	if is_animating:
+		return
+	_apply_location_data(location_data)
+	_update_location_grid()
+	_update_interactables()
+
+## 交互物状态 → 中文（UI 里不出现英文）
+func _state_cn(state: String) -> String:
+	match state:
+		"closed": return "未开"
+		"opened": return "已开"
+		"used": return "已用"
+		"cleared": return "已清"
+		"default": return "默认"
+		_: return state
+
 
 func _update_interactables():
 	for child in interactables_container.get_children():
@@ -258,12 +543,10 @@ func _update_interactables():
 		var hbox = HBoxContainer.new()
 		hbox.add_theme_constant_override("separation", 10)
 		
-		var btn = Button.new()
-		btn.custom_minimum_size = Vector2(0, 34)
-		btn.text = interactable.name
+		var btn := PixelScreenKit.make_action_button(str(interactable.name), "", 96, 32, false)
 		var state = interactable.get("state", "default")
 		if state != "default":
-			btn.text += " (%s)" % state
+			btn.text += "（%s）" % _state_cn(state)
 		
 		var interactable_id = interactable.id
 		btn.pressed.connect(_on_interactable_pressed.bind(interactable_id))
@@ -288,48 +571,31 @@ func request_select_interactable(interactable_id: String) -> Dictionary:
 	return {"ok": true, "code": "ok"}
 
 func _on_interactable_selected(interactable_data: Dictionary):
-	location_info_panel.visible = false
-	interaction_panel.visible = true
-	
-	for child in interaction_panel.get_children():
-		child.queue_free()
-	
-	var name_label = Label.new()
-	name_label.text = "【%s】" % interactable_data.name
-	name_label.add_theme_font_size_override("font_size", 18)
-	interaction_panel.add_child(name_label)
-	
-	var desc_label = Label.new()
-	desc_label.text = interactable_data.get("description", "")
-	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	interaction_panel.add_child(desc_label)
-	
-	var interactions = interactable_data.get("interactions", [])
-	if not interactions.is_empty():
-		var btn_container = HBoxContainer.new()
-		btn_container.add_theme_constant_override("separation", 10)
-		
-		for action in interactions:
-			var btn = Button.new()
-			btn.custom_minimum_size = Vector2(0, 34)
-			btn.text = action
-			btn.pressed.connect(_on_interaction_action_pressed.bind(interactable_data.id, action, btn))
-			btn_container.add_child(btn)
-			UIStyle.attach_button_anim(btn)
-		
+	# 点"这里有"的单位 → 弹窗（不覆盖信息区的地点介绍）
+	_close_action_popup()
+	_action_popup = INTERACTABLE_POPUP.new()
+	add_child(_action_popup)
+	_action_popup.open(interactable_data, _on_popup_action, func(): map_controller.deselect_interactable())
 
-		interaction_panel.add_child(btn_container)
+## 弹窗里选了一个动作：先收弹窗，再走统一的 request_interact（状态变了会重新弹）
+func _on_popup_action(interactable_id: String, action: String) -> void:
+	_close_action_popup()
+	request_interact(interactable_id, action)
+
+func _close_action_popup() -> void:
+	if _action_popup != null and is_instance_valid(_action_popup):
+		_action_popup.queue_free()
+	_action_popup = null
 
 func _on_interactable_deselected():
-	interaction_panel.visible = false
-	location_info_panel.visible = true
-
-func _on_interaction_action_pressed(interactable_id: String, action: String, btn: Button = null):
-	# 一次性消失动作：先播消失动画再执行逻辑
-	if btn and is_instance_valid(btn) and (action == "打开" or action == "休息"):
-		UIStyle.play_one_shot_disappear(btn, func(): request_interact(interactable_id, action))
+	_close_action_popup()
+	# 每次移动时 map_controller 会先发 interactable_deselected 再发 location_changed；
+	# 动画期间内容等动画结束由 _do_move_animation 统一贴。
+	if is_animating:
 		return
-	request_interact(interactable_id, action)
+	var loc := map_controller.get_current_location_data()
+	if not loc.is_empty():
+		_apply_location_data(loc)
 
 ## 语义入口：执行交互物动作（战斗/打开/休息…）
 func request_interact(interactable_id: String, action: String) -> Dictionary:
@@ -367,24 +633,27 @@ func _execute_interaction(interactable_id: String, action: String):
 			map_controller.select_interactable(interactable_id)
 
 
-func _unhandled_input(event: InputEvent):
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if interaction_panel and interaction_panel.visible:
-			map_controller.deselect_interactable()
+## 点空白收起交互弹窗：弹窗自己铺满全屏、暗底吞点击（见 interactable_popup.gd），这里不再处理。
 
 func _update_node_appearance(btn: Button, is_current: bool, location_id: String) -> void:
 	if is_current:
 		btn.disabled = true
-		btn.add_theme_color_override("font_color", Color(1, 0.8, 0.2, 1))
-		btn.add_theme_color_override("font_disabled_color", Color(1, 0.8, 0.2, 1))
+		btn.add_theme_color_override("font_color", PixelStyle.GOLD_L)
+		btn.add_theme_color_override("font_disabled_color", PixelStyle.GOLD_L)
 		for conn in btn.pressed.get_connections():
 			btn.pressed.disconnect(conn.callable)
 	else:
 		btn.disabled = false
-		btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9, 1))
+		btn.add_theme_color_override("font_color", PixelStyle.TEXT_BODY)
 		if btn.pressed.get_connections().size() == 0:
 			btn.pressed.connect(_on_node_pressed.bind(location_id))
 
+const MOVE_DURATION := 0.45
+
+## 移动到相邻格：3×3 窗口平移一格 = 所有内容同一位移量。
+## 所有节点（含中心）从 final - pan 平移到 final；进入的从屏外滑入、离开的滑出并淡出；
+## 连线每帧按节点当前位置重画 → 线和节点永远一起动。
+## 只要 can_move_to 为真就一定有动画（旧实现用 has_movement 门控，才会"有时直接切过去"）。
 func _do_move_animation(direction: int) -> void:
 	if is_animating:
 		return
@@ -393,133 +662,112 @@ func _do_move_animation(direction: int) -> void:
 			map_controller.map_state.add_log("move", "敌人阻拦了你，无法前进！")
 		return
 	is_animating = true
-	
-	var center_pos = _get_center_pos()
-	var move_duration := 0.5
-	var fade_duration := 0.4
-	
-	var old_grid = map_controller.get_location_grid()
-	var old_id_to_grid_idx: Dictionary = {}
-	for i in old_grid.size():
-		var loc_id = old_grid[i].get("id", "")
-		if not loc_id.is_empty():
-			old_id_to_grid_idx[loc_id] = i
-	
+
+	var pan := _pan_for_direction(direction)
+	var old_ids: Array = active_nodes.keys()
+	var old_pos: Dictionary = {}
+	for id in old_ids:
+		var nd: Dictionary = active_nodes[id]
+		if nd.btn and is_instance_valid(nd.btn):
+			old_pos[id] = nd.btn.position
+
 	map_controller.move_to_direction(direction)
-	
-	var new_grid = map_controller.get_location_grid()
-	var new_id_to_grid_idx: Dictionary = {}
+
+	var new_grid := map_controller.get_location_grid()
+	var idx_of := {}
 	for i in new_grid.size():
-		var loc_id = new_grid[i].get("id", "")
-		if not loc_id.is_empty():
-			new_id_to_grid_idx[loc_id] = i
-	
-	var keep_ids: Array = []
-	var remove_ids: Array = []
-	var add_ids: Array = []
-	
-	for old_id in old_id_to_grid_idx:
-		if new_id_to_grid_idx.has(old_id):
-			keep_ids.append(old_id)
-		else:
-			remove_ids.append(old_id)
-	
-	for new_id in new_id_to_grid_idx:
-		if not old_id_to_grid_idx.has(new_id):
-			add_ids.append(new_id)
-	
-	var has_movement := false
-	for keep_id in keep_ids:
-		var old_idx = old_id_to_grid_idx[keep_id]
-		var new_idx = new_id_to_grid_idx[keep_id]
-		if old_idx != new_idx:
-			has_movement = true
-			break
-	if remove_ids.size() > 0 or add_ids.size() > 0:
-		has_movement = true
-	
-	for keep_id in keep_ids:
-		var node_data = active_nodes.get(keep_id)
-		if not node_data or not node_data.btn or not is_instance_valid(node_data.btn):
+		var lid := str(new_grid[i].get("id", ""))
+		if not lid.is_empty():
+			idx_of[lid] = i
+
+	var center_pos := _get_center_pos()
+	var moves: Array = []
+	for i in new_grid.size():
+		var cell: Dictionary = new_grid[i]
+		var lid := str(cell.get("id", ""))
+		if lid.is_empty():
 			continue
-		var btn = node_data.btn
-		var new_grid_idx = new_id_to_grid_idx[keep_id]
-		var new_pos = _get_grid_position(new_grid_idx, center_pos)
-		var is_current = new_grid[new_grid_idx].get("is_current", false)
-		
-		_update_node_appearance(btn, is_current, keep_id)
-		active_nodes[keep_id].base_pos = new_pos
-		
-		if btn.position != new_pos:
-			var tween = create_tween()
-			tween.tween_property(btn, "position", new_pos, move_duration).set_ease(Tween.EASE_IN_OUT)
-	
-	for old_id in remove_ids:
-		var node_data = active_nodes.get(old_id)
-		if node_data and node_data.btn and is_instance_valid(node_data.btn):
-			var btn = node_data.btn
-			var old_grid_idx = old_id_to_grid_idx[old_id]
-			var old_pos = _get_grid_position(old_grid_idx, center_pos)
-			
-			var move_target: Vector2 = old_pos
-			var best_dist := 999999.0
-			for nid in keep_ids:
-				var n_new_idx = new_id_to_grid_idx[nid]
-				var n_new_pos = _get_grid_position(n_new_idx, center_pos)
-				var n_old_idx = old_id_to_grid_idx[nid]
-				var n_old_pos = _get_grid_position(n_old_idx, center_pos)
-				var delta = n_new_pos - n_old_pos
-				var projected = old_pos + delta
-				var dist = absf(delta.length())
-				if dist > 0.01 and dist < best_dist:
-					best_dist = dist
-					move_target = projected
-			
-			var tween = create_tween()
-			tween.set_parallel(true)
-			if move_target.distance_to(old_pos) > 0.01:
-				tween.tween_property(btn, "position", move_target, move_duration).set_ease(Tween.EASE_IN_OUT)
-			tween.tween_property(btn, "modulate:a", 0.0, fade_duration).set_ease(Tween.EASE_IN)
-	
-	for new_id in add_ids:
-		var new_grid_idx = new_id_to_grid_idx[new_id]
-		var new_pos = _get_grid_position(new_grid_idx, center_pos)
-		var is_current = new_grid[new_grid_idx].get("is_current", false)
-		var location_data = {"name": new_grid[new_grid_idx].get("name", new_id)}
-		
-		var start_pos: Vector2 = new_pos
-		var best_dist := 999999.0
-		for kid in keep_ids:
-			var k_new_idx = new_id_to_grid_idx[kid]
-			var k_new_pos = _get_grid_position(k_new_idx, center_pos)
-			var k_old_idx = old_id_to_grid_idx[kid]
-			var k_old_pos = _get_grid_position(k_old_idx, center_pos)
-			var delta = k_old_pos - k_new_pos
-			var dist = absf(delta.length())
-			var projected = new_pos + delta
-			if dist > 0.01 and dist < best_dist:
-				best_dist = dist
-				start_pos = projected
-		
-		var btn = _create_node(new_id, location_data, start_pos, is_current)
-		active_nodes[new_id] = {"btn": btn, "base_pos": new_pos}
-		
-		var tween = create_tween()
-		tween.set_parallel(true)
-		if start_pos.distance_to(new_pos) > 0.01:
-			tween.tween_property(btn, "position", new_pos, move_duration).set_ease(Tween.EASE_IN_OUT)
-		tween.tween_property(btn, "modulate:a", 1.0, fade_duration).set_ease(Tween.EASE_OUT)
-	
-	if has_movement:
-		await get_tree().create_timer(maxi(move_duration, fade_duration)).timeout
-	
-	for old_id in remove_ids:
-		var node_data = active_nodes.get(old_id)
-		if node_data and node_data.btn and is_instance_valid(node_data.btn):
-			node_data.btn.queue_free()
-		active_nodes.erase(old_id)
-	
+		var target := _get_grid_position(i, center_pos)
+		var from := target - pan
+		var is_current := bool(cell.get("is_current", false))
+		if active_nodes.has(lid) and active_nodes[lid].btn and is_instance_valid(active_nodes[lid].btn):
+			var btn: Control = active_nodes[lid].btn
+			btn.position = from
+			_update_node_appearance(btn, is_current, lid)
+			active_nodes[lid].base_pos = target
+			moves.append({"btn": btn, "from": from, "to": target, "fade": 0.0})
+		else:
+			var new_btn := _create_node(lid, cell, from, is_current)
+			new_btn.modulate.a = 0.0
+			active_nodes[lid] = {"btn": new_btn, "base_pos": target}
+			moves.append({"btn": new_btn, "from": from, "to": target, "fade": 1.0})
+
+	var leaving: Array = []
+	for lid in old_ids:
+		if idx_of.has(lid):
+			continue
+		var nd: Dictionary = active_nodes.get(lid, {})
+		var btn: Control = nd.get("btn")
+		if btn == null or not is_instance_valid(btn):
+			continue
+		var p: Vector2 = old_pos.get(lid, btn.position)
+		leaving.append({"btn": btn, "from": p, "to": p + pan})
+
+	# 连线按新拓扑重算；动画期间逐帧重画
+	_refresh_roads()
+
+	var tw := create_tween()
+	tw.tween_method(_apply_pan_frame.bind(moves, leaving), 0.0, 1.0, MOVE_DURATION) \
+		.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_QUAD)
+	await tw.finished
+
+	for entry in leaving:
+		if is_instance_valid(entry.btn):
+			entry.btn.queue_free()
+	for lid in old_ids:
+		if not idx_of.has(lid):
+			active_nodes.erase(lid)
+	for m in moves:
+		if is_instance_valid(m.btn):
+			m.btn.position = m.to
+			m.btn.modulate.a = 1.0
+
 	is_animating = false
+	# 动画结束后再贴信息区内容（新地点的名称/描述/交互物）
+	var loc := _pending_location_data if not _pending_location_data.is_empty() else map_controller.get_current_location_data()
+	_apply_location_data(loc)
+	_update_interactables()
+	_refresh_roads()
+
+
+## 逐帧：节点从 from 平移到 to；离开的节点滑出并淡出；连线跟着节点位置重画
+func _apply_pan_frame(t: float, moves: Array, leaving: Array) -> void:
+	for m in moves:
+		if is_instance_valid(m.btn):
+			m.btn.position = m.from.lerp(m.to, t)
+			if float(m.fade) > 0.0:
+				m.btn.modulate.a = t
+	for m in leaving:
+		if is_instance_valid(m.btn):
+			m.btn.position = m.from.lerp(m.to, t)
+			m.btn.modulate.a = 1.0 - t
+	if _road_layer != null and is_instance_valid(_road_layer):
+		_road_layer.queue_redraw()
+
+
+## 移动到某方向时内容的位移量：北 = 内容下移一格，东 = 内容左移一格…
+func _pan_for_direction(direction: int) -> Vector2:
+	match direction:
+		MapController.Direction.NORTH: return Vector2(0, BTN_H + GAP_Y)
+		MapController.Direction.SOUTH: return Vector2(0, -(BTN_H + GAP_Y))
+		MapController.Direction.EAST: return Vector2(-(BTN_W + GAP_X), 0)
+		MapController.Direction.WEST: return Vector2(BTN_W + GAP_X, 0)
+		MapController.Direction.NORTH_EAST: return Vector2(-(BTN_W + GAP_X), BTN_H + GAP_Y)
+		MapController.Direction.NORTH_WEST: return Vector2(BTN_W + GAP_X, BTN_H + GAP_Y)
+		MapController.Direction.SOUTH_EAST: return Vector2(-(BTN_W + GAP_X), -(BTN_H + GAP_Y))
+		MapController.Direction.SOUTH_WEST: return Vector2(BTN_W + GAP_X, -(BTN_H + GAP_Y))
+		_: return Vector2.ZERO
+
 
 func _on_log_message(text: String):
 	var label = Label.new()
@@ -527,10 +775,7 @@ func _on_log_message(text: String):
 	label.add_theme_font_size_override("font_size", 12)
 	log_container.add_child(label)
 	
-	while log_container.get_child_count() > 50:
-		var oldest = log_container.get_child(0)
-		log_container.remove_child(oldest)
-		oldest.queue_free()
+	PixelScreenKit.trim_log(log_container, 100)
 	
 	_scroll_pending = true
 
@@ -540,7 +785,7 @@ func _rebuild_logs():
 		log_container.remove_child(child)
 		child.queue_free()
 	
-	var logs = map_controller.get_log_history(50)
+	var logs = map_controller.get_log_history(100)
 	for entry in logs:
 		var label = Label.new()
 		label.text = entry.get("text", "")
@@ -574,6 +819,44 @@ func _on_relic_pressed():
 	popup.popup_hide.connect(popup.queue_free)
 	popup.popup_centered()
 
+## 角色入口：运行时塞进顶栏「遗物」右边（不改 MapScreen.tscn 布局），样式沿用顶栏牌匾
+## 点开 = 角色悬浮窗（属性页在前、背包页在后，见 doc/items-and-progression.md §2）
+func _create_character_button() -> void:
+	if character_button != null and is_instance_valid(character_button):
+		return
+	var header := $Header
+	character_button = Button.new()
+	character_button.name = "CharacterButton"
+	character_button.text = "角色"
+	character_button.custom_minimum_size = Vector2(56, 28)
+	character_button.focus_mode = Control.FOCUS_NONE
+	header.add_child(character_button)
+	if relic_button != null:
+		header.move_child(character_button, relic_button.get_index() + 1)
+	character_button.pressed.connect(_on_character_pressed)
+	UIStyle.attach_button_anim(character_button)
+
+## 打开角色悬浮窗（默认属性页）
+func _on_character_pressed() -> void:
+	if GameData == null:
+		return
+	var overlay: Control = INVENTORY_OVERLAY.new()
+	add_child(overlay)
+	if overlay.has_method("open"):
+		overlay.open()
+
+## 战斗胜利后回地图：把本次结算弹一次（替代已删除的独立奖励屏；数据来自 GameData.last_victory_rewards）
+func _maybe_show_victory_rewards() -> void:
+	if GameData == null:
+		return
+	var rewards: Dictionary = GameData.take_victory_rewards()
+	if rewards.is_empty():
+		return
+	var overlay: Control = VICTORY_REWARD_OVERLAY.new()
+	add_child(overlay)
+	if overlay.has_method("open"):
+		overlay.open(rewards)
+
 ## 连接 GameData 信号，状态栏打开时实时刷新（静默重建，无动画）
 func _refresh_status_on_signal() -> void:
 	if not GameData:
@@ -581,8 +864,6 @@ func _refresh_status_on_signal() -> void:
 	# 断开旧连接防止重复
 	if GameData.hp_changed.is_connected(_on_game_data_changed):
 		GameData.hp_changed.disconnect(_on_game_data_changed)
-	if GameData.stats_changed.is_connected(_on_game_data_changed):
-		GameData.stats_changed.disconnect(_on_game_data_changed)
 	if GameData.exp_changed.is_connected(_on_game_data_changed):
 		GameData.exp_changed.disconnect(_on_game_data_changed)
 	if GameData.level_changed.is_connected(_on_game_data_changed):
@@ -594,7 +875,6 @@ func _refresh_status_on_signal() -> void:
 	
 	# 监听所有相关信号
 	GameData.hp_changed.connect(_on_game_data_changed)
-	GameData.stats_changed.connect(_on_game_data_changed)
 	GameData.exp_changed.connect(_on_game_data_changed)
 	GameData.level_changed.connect(_on_game_data_changed)
 	GameData.attribute_points_changed.connect(_on_game_data_changed)
@@ -660,7 +940,7 @@ func _build_status_panel_content() -> void:
 		var level_label = Label.new()
 		level_label.text = "等级 %d" % GameData.player_level
 		level_label.add_theme_font_size_override("font_size", 16)
-		level_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+		level_label.add_theme_color_override("font_color", PixelStyle.GOLD_L)
 		level_row.add_child(level_label)
 		
 		var exp_text = Label.new()
@@ -695,7 +975,7 @@ func _build_status_panel_content() -> void:
 		points_label.text = "可用属性点：%d" % GameData.player_attribute_points
 		points_label.add_theme_font_size_override("font_size", 14)
 		if GameData.player_attribute_points > 0:
-			points_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.4))
+			points_label.add_theme_color_override("font_color", PixelStyle.TEXT_SUCCESS)
 		points_row.add_child(points_label)
 		status_panel_content.add_child(points_row)
 	
@@ -716,15 +996,6 @@ func _build_status_panel_content() -> void:
 				_build_status_panel_content()
 		)
 		
-		# 力量 + 加点按钮
-		_add_stat_label(info_grid, "力量")
-		_add_stat_value_with_btn(info_grid, "%d" % GameData.player_strength, func():
-			if GameData.use_attribute_point_strength():
-				for child in status_panel_content.get_children():
-					child.queue_free()
-				_build_status_panel_content()
-		)
-
 		# 其他只读属性
 		_add_stat_cell(info_grid, "金币", "%d" % GameData.gold)
 		_add_stat_cell(info_grid, "胜场", "%d" % GameData.battles_won)
@@ -761,7 +1032,7 @@ func _build_status_panel_content() -> void:
 			card_label.text = card.name
 			card_label.add_theme_font_size_override("font_size", 12)
 			if card.is_upgraded:
-				card_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.4))
+				card_label.add_theme_color_override("font_color", PixelStyle.TEXT_SUCCESS)
 			card_bg.add_child(card_label)
 			
 			deck_flow.add_child(card_bg)
@@ -772,7 +1043,7 @@ func _build_status_panel_content() -> void:
 func _add_stat_cell(grid: GridContainer, stat_name: String, value: String) -> void:
 	var name_label = Label.new()
 	name_label.text = stat_name
-	name_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+	name_label.add_theme_color_override("font_color", PixelStyle.TEXT_SECONDARY)
 	name_label.add_theme_font_size_override("font_size", 13)
 	grid.add_child(name_label)
 	
@@ -785,7 +1056,7 @@ func _add_stat_cell(grid: GridContainer, stat_name: String, value: String) -> vo
 func _add_stat_label(grid: GridContainer, text: String) -> void:
 	var label = Label.new()
 	label.text = text
-	label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+	label.add_theme_color_override("font_color", PixelStyle.TEXT_SECONDARY)
 	label.add_theme_font_size_override("font_size", 13)
 	grid.add_child(label)
 
@@ -917,7 +1188,7 @@ func _on_map_overview_pressed():
 	var title_lbl = Label.new()
 	title_lbl.text = "世界地图"
 	title_lbl.add_theme_font_size_override("font_size", 20)
-	title_lbl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	title_lbl.add_theme_color_override("font_color", PixelStyle.GOLD_L)
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_bar.add_child(title_lbl)
 
@@ -1170,11 +1441,11 @@ func _build_overview_map(layout: Dictionary, zoom: float) -> Control:
 		lbl.position = pixel_pos + Vector2(6, (ov_btn_h - font_size) / 2.0)
 		lbl.add_theme_font_size_override("font_size", font_size)
 		if is_current:
-			lbl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+			lbl.add_theme_color_override("font_color", PixelStyle.GOLD_L)
 		elif is_visited:
-			lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+			lbl.add_theme_color_override("font_color", PixelStyle.TEXT_SECONDARY)
 		else:
-			lbl.add_theme_color_override("font_color", Color(0.4, 0.4, 0.45))
+			lbl.add_theme_color_override("font_color", PixelStyle.TEXT_DIM)
 		canvas.add_child(lbl)
 
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -12,7 +12,7 @@ zpix 是 12px 原生的点阵字体。8~48 逐个字号实测（判据：有墨�
 有灰边示例（AA 像素 / 有墨像素）：11px 458/503 · 13px 610/894 · 15px 692/1134
                                 16px 772/1255 · 18px 704/1351 · 20px 844/1558
 ```
-证据图：`art_assets/draft/font_scale_check_v2.png`（每档 1x + 3x 放大 + 标注）。
+证据图：`assets/draft/font_scale_check_v2.png`（每档 1x + 3x 放大 + 标注）。
 复跑：`python tools/art/font_tiers_probe.py`
 
 **要中间档（16/18/20）的正确解法是再引入一套 16px 原生的像素字体**，而不是拉伸 12px —— 后者永远是灰边。

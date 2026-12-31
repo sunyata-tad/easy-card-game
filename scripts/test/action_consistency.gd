@@ -53,11 +53,10 @@ func _parse_args() -> void:
 
 func _run_path(kind: String) -> Array:
 	await _cleanup_battle()
-	# battle_controller.setup_battle 会从 GameData 取玩家血量/力量：第一场打完后
+	# battle_controller.setup_battle 会从 GameData 取玩家血量：第一场打完后
 	# GameData 已被写回，第二场必须复位，否则 "同一局面" 就不成立。
 	GameData.player_max_hp = 50
 	GameData.player_current_hp = 50
-	GameData.player_strength = 5
 	BattleRules.seed_rng(_seed)
 	if not await _assemble_battle():
 		return []

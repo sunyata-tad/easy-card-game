@@ -1,0 +1,31 @@
+{
+  "name": "stone",
+  "_comment": "默认皮：中性石质台基。皮只改三处：背景色带（上亮下暗，符合光向左上）+ 剪影（台基前一道暗坡）+ 光斑（左上暖光）。台基本身是骨架，这里碰不到。",
+  "size": [576, 324],
+  "seed": 20261201,
+  "ramp": ["INK", "PANEL", "FACE", "GOLD_D"],
+  "bands": [
+    {
+      "kind": "strata",
+      "_comment": "石壁两段色带：上面受光（FACE），下面落影（PANEL）",
+      "seams": [{ "y": 0.24, "amp": 16, "step": 30, "quant": 2 }],
+      "colors": ["FACE", "PANEL"]
+    }
+  ],
+  "shapes": [
+    {
+      "kind": "slope",
+      "_comment": "台基前一道暗坡剪影：让台基看起来是「坐在地上」而不是浮着",
+      "color": "INK", "y0": 0.40, "y1": 0.355, "amp": 7, "step": 16, "quant": 2, "fill": "below"
+    }
+  ],
+  "light": [
+    {
+      "kind": "pool",
+      "_comment": "左上唯一光源：抖动做光晕，不渐变",
+      "color": "GOLD_D", "cx": 0.16, "cy": 0.12, "rx": 0.20, "ry": 0.24,
+      "power": 2.4, "density": 0.55, "wobble": 0.40, "wobble_cells": 3
+    }
+  ]
+}
+
