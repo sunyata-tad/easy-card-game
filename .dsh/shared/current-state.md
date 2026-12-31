@@ -1,6 +1,7 @@
 # 当前状态（Current State）
 
 > 最后更新：2026-12-31（源码与离线模拟，未启动 Godot）。本轮看 §2.13；§2.1–2.12 为原环境的历史记录，包括当时的路径、行号、WIP、门禁和截图，不代表这次检出。
+> 实机验收：2026-12-31 晚 · 本机 Godot 4.7.1 · `84da2909` + 黄金基线更新 —— 门禁 238/238 PASS、一致性 steps=8 PASS、数据校验 PASS、规范自检 23/0（见 §2.13 末条）。
 > 本轮工作区：独立分支 `jieding-card-engine-spec-and-core-refactor`，`HEAD` 与 `origin/main` 同为 `9e0261bfad8f4bece5eb6e506c206bbd128d51fd`，开工 `git status --porcelain` 为空；本轮改动未提交。
 > 注意：2026-12-31 起开发资料（`.dsh/skills`、`.dsh/shared`、`AGENTS.md`、`test_scene/`、`tools/` 等）已纳入版本库，改动会出现在 git status；`.dsh/work/` 任务产物仍默认忽略
 > 规则：**先核对，再相信。** 本文件的每条"事实"都应能追溯到代码/命令；不确定的放"待验证"。
@@ -256,10 +257,11 @@ Godot 4.7 卡牌游戏。先按 [任务导航](../../doc/README.md) 找玩法依
 - 离线核对：`git diff --check` 无差异格式问题；`scripts/check/check_norms.ps1` 报 23 通过、0 失败、1 条旧素材路径警告。18 张非模板卡的效果均有注册；8 份敌人定义的显式卡组无缺失引用或免骰牌。旧 UI 装牌字段、手拼确认、两套拼点伤害表已无 GDScript 定义或引用。
 - 会话证据 `files/engine-check.cjs`（非项目依赖）：Node 读取并转换选定函数体，集合、信号、引擎对象等用替身。原 21 组模拟含中途扣费失败回滚、新注册键和变参、双方意图、嵌套补刀与最后一敌；模板与时点复核增补 4 组（单张/拼点各测延迟命中、显式暂停恢复），共 25 组符合断言。**不是 Godot 实测**，不证明 GDScript 可编译、协程、UI 或随机序列。项目回归用例见 `scripts/test/battle_request_cases.gd` 和 `action_consistency.gd`。
 - 黄金差异反例：假定旧首轮仍是「攻守兼备」对两张「斩击」，按真实目标，第一张互指只落 5 点差值，另一张被护甲挡住。离线枚举 18 种降序玩家槽速与敌速组合，都是玩家 45 / 哥布林 12；旧记录为 40 / 2。没有重放种子，没有改黄金文件或比较函数。
+- **本机实跑验收（2026-12-31 晚，Godot 4.7.1，HEAD `84da2909`）**：`run_gate.ps1 -Golden compare` 初跑 237 pass / 1 fail（仅旧黄金 2 回合 vs 实跑 5 回合）；在重构前 `9e0261bf` 上同一门禁 21/21 PASS、为旧 2 回合。逐回合核对新版规则并确认无误后，用 `-Golden write` 更新 `scripts/test/golden/battle_baseline.json` 为 5 回合，复跑 `pass=238 fail=0 result=PASS`。`-Case error_probe -Golden off` 4/4 PASS；`action_consistency.tscn` PASS steps=8；`check_data.ps1` PASS errors=0 warnings=1；`check_norms.ps1` 23/0 warn=1；无头启动 exit 0、无脚本/解析错误。证据：`.dsh/work/T-20261231-pull-test-84da2909/`、`.dsh/work/T-20261231-golden-update/`。
 
 ## 3. 待验证（不要当事实用）
 
-- 本轮的 GDScript 编译、窗口交互与动画、逆流两步选择、真实钩子嵌套、日志检测器及门禁均待实机验证。旧黄金没有变更，真实选目标后应单独核对差异；不能据此改写预期。
+- 2026-12-31 晚已实机验证：脚本编译/加载、门禁（含新内存用例，黄金已更新）、错误检测器、UI 与 act 一致性、数据校验、规范自检（见 §2.13 末条）。**仍未实拍/覆盖**：窗口交互与动画、逆流两步真实选择、真实钩子嵌套与多敌人/失败/耗尽流程、被动生效与存档往返。
 - 主菜单 → 地图 → 战斗 → 结算**已用 driver 人工跑通一次（2026-11-25），但没进门禁**；换 seed/新地图仍要人跑。
 - `DEFEAT` / 多敌人 / 牌组耗尽 的完整流程未用驱动验证。
 - 结算页 `退出` 按钮实测停在原页（疑似无效），未单独排查。

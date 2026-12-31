@@ -27,7 +27,7 @@ const LogTail := preload("res://scripts/test/log_tail.gd")
 const BattleRequestCases := preload("res://scripts/test/battle_request_cases.gd")
 
 const DEFAULT_SEED := 20261124
-## 硬上限；旧版 2 回合的精确结果仍由黄金比较报告。
+## 硬上限；逐回合关键值由黄金比较报告（2026-12-31 按新版规则更新为 5 回合）。
 const MAX_TURNS := 10
 ## 等相位的帧数上限（--fixed-fps 60 下 900 帧 = 15 秒模拟时间，够跑完所有动画）
 const PHASE_WAIT_FRAMES := 900
@@ -239,7 +239,7 @@ func _play_one_turn() -> Dictionary:
 	if _player_turns == 1:
 		_assert.eq("首回合出牌数", 2, plays.size())
 		_assert.eq("首回合玩家能量", 5, int(_bc.player_manager.energy))
-	# 互指与护甲可能抵消全部伤害。旧无目标路径的血量、回合数只在 _check_golden 原样比较。
+	# 互指与护甲可能抵消全部伤害。血量、回合数只在 _check_golden 比较。
 	return {
 		"turn": _player_turns,
 		"player_hp": player_hp,

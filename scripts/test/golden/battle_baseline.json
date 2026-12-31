@@ -1,7 +1,10 @@
 {
 	"seed": 20261124,
 	"turns": [
-		"1:player_hp=40 player_energy=5 goblin_hp=2 plays=斩击,斩击 enemy_plays=攻守兼备",
-		"2:player_hp=31 player_energy=5 goblin_hp=0 plays=斩击,斩击 enemy_plays=重斩"
+		"1:player_hp=45 player_energy=5 goblin_hp=12 plays=斩击,斩击 enemy_plays=攻守兼备",
+		"2:player_hp=36 player_energy=5 goblin_hp=7 plays=斩击,斩击 enemy_plays=重斩",
+		"3:player_hp=36 player_energy=5 goblin_hp=2 plays=斩击,斩击 enemy_plays=格挡",
+		"4:player_hp=36 player_energy=5 goblin_hp=2 plays=斩击,斩击 enemy_plays=铁壁",
+		"5:player_hp=36 player_energy=5 goblin_hp=0 plays=斩击,斩击 enemy_plays=格挡"
 	]
 }

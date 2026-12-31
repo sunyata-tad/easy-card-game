@@ -81,4 +81,4 @@
 
 - `player_actions.gd` 按手中实例给出 `play:<instance_id>`；`dice:<i>`、`target:<敌人>:<槽>`、`unload:<i>`、`battle:end_turn` 都转给控制器。`choosing=true` 时重取动作，用 `choice:confirm` 的 `instance_ids` 或 `choice:skip` 回应当前选牌。旧驱动按名选第一张只用于兼容，无法区分同名实例。`act` 等的是操作稳定点，不是逐帧动画结束；调试提速、秒杀不算自然流程证据。
 - 复现须固定数据版本、引擎、种子、初态和输入顺序。洗牌、速度、AI、随机牌操作和掉落共用 `BattleRules.rng`；精英/宝箱仍用全局随机，无尽地图恢复有额外取数。见 [seed-mechanics.md](seed-mechanics.md)，命名子流仍是方案。
-- [门禁](../scripts/test/run_gate.ps1) 的 `battle_requests` 是内存用例，`battle_baseline` 走真实装牌与选目标，`all` 覆盖二者。旧黄金保留比较：旧驱动未移出手牌、缺目标骰，无法证明真实对拼下的回合数。`action_consistency.tscn` 比 UI handler 和语义动作，包括动画中撤销。**本次未执行 Godot**；结果和覆盖范围查 [状态记录](../.dsh/shared/current-state.md)，门禁口径见 [verification.md](../.dsh/shared/verification.md)。
+- [门禁](../scripts/test/run_gate.ps1) 的 `battle_requests` 是内存用例，`battle_baseline` 走真实装牌与选目标，`all` 覆盖二者。旧驱动未移出手牌、缺目标骰，无法证明真实对拼下的回合数；黄金基线已于 2026-12-31 按新版规则更新为 5 回合（旧 2 回合记录作废）。`action_consistency.tscn` 比 UI handler 和语义动作，包括动画中撤销。2026-12-31 晚本机 Godot 4.7.1 实跑：门禁 `pass=238 fail=0`、`error_probe` 4/4、`action_consistency` steps=8 PASS；窗口交互与动画仍未实拍。结果和覆盖范围查 [状态记录](../.dsh/shared/current-state.md)，门禁口径见 [verification.md](../.dsh/shared/verification.md)。

@@ -2,7 +2,7 @@
 
 > **来源**：代笔（2026-12-04）。只记"通道通了、内容还没做"这类缺口；不记 bug、不记设计讨论（那在 `battle-rules.md` / `open-questions.md` / `items-and-progression.md`）。
 > 用法：谁做内容阶段，先在这里看"哪些已经能填了"。
-> 2026-12-31 源码对账：下表的门禁与迁移实测均为 12 月初历史记录；本轮没有重跑引擎。实际调用和预演边界见 [architecture.md](architecture.md)。
+> 2026-12-31 源码对账：下表涉及的旧门禁与迁移实测记录均为历史；编码时没有重跑引擎，晚间已由本机 Godot 4.7.1 复跑门禁与一致性（见 [current-state.md](../.dsh/shared/current-state.md) §2.13 末条）。实际调用和预演边界见 [architecture.md](architecture.md)。
 
 ## 已打通、等内容的
 

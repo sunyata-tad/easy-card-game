@@ -2,6 +2,7 @@
 
 > 最后验证：2026-11-25（新增驱动/盲测两个 skill 的实跑验证；门禁仍 21/21）
 > **版本边界（2026-12-31）**：旧实测只属于当时的输入路径与环境，不能证明本轮运行结果。`9e0261bf` 之后的入口以 §1.1、§5 和 [引擎运行规范 §8](../../doc/architecture.md) 为准；§1.2、§1.3 和 §6 保留历史证据。
+> **2026-12-31 晚实跑（本机 Godot 4.7.1，`84da2909` + 黄金基线更新）**：`run_gate.ps1 -Golden compare` → `pass=238 fail=0 result=PASS`；`-Case error_probe -Golden off` → 4/0 PASS；`action_consistency.tscn` → PASS steps=8；`check_data.ps1` → PASS errors=0 warnings=1；`check_norms.ps1` → 23/0。窗口实机、动画、存档等仍未覆盖，见 [current-state.md](current-state.md) §3。
 > 原则：**通过 ≠ 无问题。** 门禁只覆盖它编码的类别；verifier 仍要读 diff、做判断。
 
 ## 1. 原环境快照（2026-11-25）
@@ -171,4 +172,3 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 - 干净检出问题（`addons/` + `MCPRuntimeProbe`）需要用户决定：放行 `addons/` 还是去掉该 autoload。
 
 > 运行时门禁只覆盖它编码的那一个用例；`PASS` 不等于"功能没问题"。
-
