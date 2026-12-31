@@ -57,7 +57,7 @@ description: 盲测玩家。用 card-game-driver 真跑游戏，像不知道设�
 - 战斗：先看 `get_actions`——动作表里只有 `battle:end_turn` 标为「回合准备」（外加 harness 调试动作，别用）时先 `battle:end_turn`（揭速）；有骰子/手牌动作后再 `dice:<slot>` → `play:<卡id>` →（攻击卡）`target:<敌>:<槽>` → `battle:end_turn`
 - 免骰牌（`params.no_dice=true`）：直接 `play:<卡id>`，不用选骰/目标
 - 效果等待选牌（`choosing=true`，此时只有选牌的两个动作）：从 `get_actions` 的 `params.options` 取 `instance_id`，`choice:confirm` 传 `params.instance_ids`；或 `choice:skip`
-- 胜利一律回地图（没有 RewardScreen 结算页）：返图后看一次性结算浮窗；`reward:back` 只在旧 `RewardScreen` 场景才可能列出
+- 胜利一律回地图（没有 RewardScreen 结算页）：`act battle:end_turn` 可能先停在 `BattleScene / VICTORY`，约 0.3–0.8s 后才返图——再 `wait_until scene=MapScreen`（过渡瞬间 `get_state`/`get_actions` 可能一个已是 MapScreen、一个还是 BattleScene，以它为准），然后再看一次性结算浮窗；不要只等 `battle=PLAYER_SELECT`。`reward:back` 只在旧 `RewardScreen` 场景才可能列出
 
 `get_actions` 每条有 `label`（给人看的名字）、`enabled`、`needs`、`params`；`act` 失败看 `code`（`needs_dice`/`needs_target`/`wrong_state`…）。
 旧命令（`click`/`play_card`/`select_dice`/`end_turn`…）仍然可用，但只在你**专门验证 UI 本身**（按钮点不动、弹窗、动画）时用。

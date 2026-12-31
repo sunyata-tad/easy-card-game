@@ -88,8 +88,9 @@ func _process(delta: float) -> void:
 func _poll_socket() -> void:
 	if _server == null:
 		return
-	# 接受新连接
+	# 接受新连接；旧连接已断开/出错时先关闭并清理（同一进程可顺序重连）
 	if _client == null or _client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		_drop_socket_client()
 		var new_peer := _server.take_connection()
 		if new_peer != null and new_peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
 			_client = new_peer
@@ -97,12 +98,28 @@ func _poll_socket() -> void:
 	# 处理现有连接
 	if _client and _client.get_status() == StreamPeerTCP.STATUS_CONNECTED:
 		_client.poll()
+		# poll 可能发现对端已断开：socket 已关闭，不能再读（旧代码这里报 !is_open()）
+		if _client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			_drop_socket_client()
+			return
 		var available := _client.get_available_bytes()
+		if available < 0:
+			_drop_socket_client()
+			return
 		if available > 0:
 			var data := _client.get_data(available)
-			if data[0] == OK:
-				_recv_buffer.append_array(data[1])
-				_try_process_socket_command()
+			if data[0] != OK:
+				_drop_socket_client()
+				return
+			_recv_buffer.append_array(data[1])
+			_try_process_socket_command()
+
+## 关闭并清理当前连接：对端断开 / 读失败 / 写失败后不再持有或 poll 这个 peer
+func _drop_socket_client() -> void:
+	if _client != null and _client.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+		_client.disconnect_from_host()
+	_client = null
+	_recv_buffer.clear()
 
 func _try_process_socket_command() -> void:
 	while _recv_buffer.size() >= 4:
@@ -140,6 +157,8 @@ func _execute_socket_batch(cmd: Dictionary) -> void:
 			"data": result.get("data"),
 			"error": result.get("error")
 		}
+		if result.has("detector_broken"):
+			entry["detector_broken"] = result["detector_broken"]
 		if screenshot_each_step:
 			var img := get_viewport().get_texture().get_image()
 			var img_bytes := img.save_png_to_buffer()
@@ -167,8 +186,11 @@ func _send_socket_response(response: Dictionary) -> void:
 	var header := PackedByteArray()
 	header.resize(4)
 	header.encode_u32(0, json_bytes.size())
-	_client.put_data(header)
-	_client.put_data(json_bytes)
+	var write_err := _client.put_data(header)
+	if write_err == OK:
+		write_err = _client.put_data(json_bytes)
+	if write_err != OK or _client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		_drop_socket_client()
 
 func _execute_command(action: String, args: Dictionary) -> Dictionary:
 	match action:

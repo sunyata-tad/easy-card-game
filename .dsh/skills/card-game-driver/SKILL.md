@@ -5,7 +5,7 @@ description: 用 TestDriver socket 驱动卡牌项目（Godot 4.7）跑真实玩
 
 # card-game-driver — 游戏驱动
 
-> 最后核对：2026-12-31（语义动作、请求入口与胜利返图按 `7ba14b30` 核对）
+> 最后核对：2026-12-31（语义动作、请求入口与胜利返图按 `7ba14b30` 核对；P1-A：断连清理、多批顺序重连与终局等待已补）
 
 ## 一句话
 
@@ -76,6 +76,7 @@ python test_scene/game_test_tool.py -t 120 -d <截图目录> -f batch.json -o re
 
 - 每条命令 `delay` 默认 0.3s；`screenshot: true` 在批次末尾截一张。
 - 返回：`success`、`results[]`（每条 `cmd/success/data/error`）、`errors[]`、`game_errors[]`、`screenshot_file`。
+- `get_errors` 的结果在 `results[]` 对应条目的 `data` 与 `detector_broken` 字段里（`false` 才说明日志检测器在工作）。每次工具进程退出都会断开连接，同一 harness 进程支持多批顺序重连；2026-12-31 P1-A 起正常断开不再在引擎日志留下 `!is_open()` ERROR，所以无注入时 `get_errors.data=[]` 才是干净的。
 - **中文显示**：PowerShell 控制台会把 UTF-8 显示成乱码。按钮文字、卡名一律以 `-o` 的 JSON 文件为准（用 read 工具看），不要从控制台复制。
 
 ## 语义动作（默认用法，2026-11-25 起）
@@ -102,6 +103,7 @@ python test_scene/game_test_tool.py -t 120 -d <截图目录> -f batch.json -o re
 ```
 
 - `act` 默认等状态稳定（连续 3 次轮询相同；`timeout` 默认 8s）；`battle:end_turn` 与 `choice:*` 会等过 `RESOLVING/TURN_END/ENEMY_SELECT`（等待选牌 `choosing=true` 是稳定点）。等不到 → `code="timeout"`（动作可能已生效，看 `state`）。
+- **终局（胜利）**：`act battle:end_turn` 可能返回/稳定在 `{"scene":"BattleScene","battle":"VICTORY"}`，约 0.3–0.8s 后才切到 `MapScreen`。**调用方必须再 `wait_until scene=MapScreen`** 再读浮窗/地图；不要只等 `battle=PLAYER_SELECT`（胜了不会再进，会超时）。过渡瞬间同一批里 `get_state` 可能已是 `MapScreen` 而 `get_actions` 仍显示 `BattleScene`（顺序差异）——**以 `wait_until scene=MapScreen` 为准**。
 - `wait_until` 条件可组合（逗号=同时满足）：`scene=<stem>`、`battle=<状态机名>`、`awaiting_target=true|false`、`choosing=true|false`、`turn>=N` / `turn<=N`。`turn` 从第一次 `PLAYER_SELECT` 记 1。
 - 错误码：`wrong_state`（相位/场景不对）、`not_found`（id 不存在/旧卡）、`disabled`（按钮/槽位/能量不允许）、`needs_dice`（该先选骰）、`needs_target`（还有攻击卡没选目标）、`timeout`。被拒的请求可带 `error` 文字，以 `code` 为准。
 
@@ -121,6 +123,8 @@ python test_scene/game_test_tool.py -t 120 -d <截图目录> -f batch.json -o re
 | 调试（harness） | `debug:kill_enemies` / `debug:boost_speeds` | 只用于造胜利 / 加速对拼验证；不是玩家动作，不算自然流程证据 |
 
 典型一回合：`battle:end_turn`（准备，揭速）→ `dice:0` → `play:<id>` → `target:0:0` → `battle:end_turn`（确认，扣费并结算）→ `wait_until battle=PLAYER_SELECT`。速度在准备时揭示，装卸/改目标/确认都不重掷；普通牌装槽只预留费用，确认时才整批扣费（`doc/battle-rules.md` §2.1、§4）。
+
+若这一步是胜利回合（打死最后一个敌人），不要把 `battle=PLAYER_SELECT` 当收尾条件：改用 `wait_until scene=MapScreen`（见上面「终局」条）。
 
 ## 旧命令（legacy 命令仍保留）
 
@@ -151,7 +155,7 @@ python test_scene/game_test_tool.py -t 120 -d <截图目录> -f batch.json -o re
 | `wait` | `{"time": 2.0}` | 等待 |
 | `wait_stable` | `{"max_wait","stable_frames"}` | **只判场景名稳定**，不代表动画结束 |
 | `press_key` | `{"key":"enter\|escape\|space"}` | 只支持这三个键 |
-| `get_errors` | — | 读引擎日志**新增**行；`detector_broken=true` 表示日志不可读（检测器坏了，不等于"没错误"） |
+| `get_errors` | — | 读引擎日志**新增**行；结果在 `results[]` 条目的 `data`（错误行数组）与 `detector_broken`（`true`=日志不可读/检测器坏了，不等于"没错误"；`false`=检测器可读） |
 | `inject_error` | — | 自检：注入 1 条 `push_error` + 1 条空调用错误，之后 `get_errors` 应看到 2 条 |
 
 返回里的 `game_errors` 是同一批命令执行期间的引擎错误；`errors[]` 是命令失败。
@@ -181,7 +185,7 @@ start.tscn（menu:start / menu:continue）
   → BattleScene（battle:end_turn 准备 → PLAYER_SELECT）
   → dice:<slot> → play:<id> → target:e:s
   → battle:end_turn（确认，扣费并结算）
-  → 胜利一律回 MapScreen（battle.gd `_on_battle_ended`；2026-12-31 核对：结算界面已废弃，返图后显示一次性结算浮窗，不再进 RewardScreen）
+  → 胜利一律回 MapScreen（battle.gd `_on_battle_ended`；2026-12-31 核对：结算界面已废弃，返图后显示一次性结算浮窗，不再进 RewardScreen）；`act battle:end_turn` 若先返回 `BattleScene / VICTORY`，再 `wait_until scene=MapScreen` 等返图（约 0.3–0.8s）
 ```
 
 - （2026-11-25 旧口径，已过期，不要再据此推规则）当时把对拼理解成“高伤减低压”；现行规则见 `doc/battle-rules.md` §2.1/§4/§5：准备时揭速、确认时整批扣费、先护甲再加成再相减、单向拦截要严格更快、防御对是两次单张、`NoClash`/`NoDice` 各自跳过。当时驱动没移出手牌、没选目标骰，2 回合的旧记录作废；黄金基线已按新规则更新为 5 回合。
@@ -199,7 +203,7 @@ start.tscn（menu:start / menu:continue）
 | `button not found` | 文字不对/该按钮不存在 | 用 `list_buttons` 的真实 `text`；`disabled` 的按钮别点 |
 | `dialog hidden (not clickable)` | 弹窗已关闭但节点还在树里 | 先让弹窗出现（点触发按钮）再点确认/取消 |
 | `SaveManager: Failed to open save file` | 沙箱不给写 `user://`（环境限制，不是产品 bug） | 记录为环境限制；别当回归 |
-| `get_errors` 空 | 可能只是这段时间没有新错误 | 先确认 `detector_broken=false`；空数组 ≠ 无错误 |
+| `get_errors` 空 | 可能只是这段时间没有新错误 | 先确认 `detector_broken=false`（socket 结果在 `results[]` 对应条目）；空数组 ≠ 无错误。P1-A 起正常断开/重连不会再多出 `!is_open()` ERROR |
 | 进程早退 | 看 `[harness] FAIL: process exited early` | 读 `%TEMP%/card-harness-*.log`，**不要 taskkill** |
 
 ## 已知坑：进战斗后再截结算/奖励 / 进战前选牌
