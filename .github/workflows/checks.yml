@@ -1,0 +1,68 @@
+name: checks
+
+# Optional remote backstop for the local unified entry.
+# STATUS: NOT YET RUN ON GITHUB. Verify on the first PR/push before treating
+# this workflow as proven. The local entry/hook evidence is separate.
+#
+# Godot source (verified via the GitHub releases API on 2026-12-31):
+#   https://github.com/godotengine/godot/releases/tag/4.7.1-stable
+#   asset: Godot_v4.7.1-stable_mono_win64.zip
+#   sha256: 764a089809fb1a6f745686ce9f6d3ca83adce8fb60fb9a4e2324b63baaebaa45
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 4.7.1-stable
+      GODOT_ZIP: Godot_v4.7.1-stable_mono_win64.zip
+      GODOT_SHA256: 764a089809fb1a6f745686ce9f6d3ca83adce8fb60fb9a4e2324b63baaebaa45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.7.1 (mono, win64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION/$env:GODOT_ZIP"
+          $zip = Join-Path $env:RUNNER_TEMP $env:GODOT_ZIP
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:GODOT_SHA256) { throw "Godot archive sha256 mismatch: $actual" }
+          $dir = Join-Path $env:RUNNER_TEMP 'godot-4.7.1'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          $console = Get-ChildItem -LiteralPath $dir -Recurse -Filter '*_console.exe' -File | Select-Object -First 1
+          if (-not $console) { throw 'Godot console executable not found in archive' }
+          "GODOT_BIN=$($console.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Godot console: $($console.FullName)"
+          & $console.FullName --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Import project headless
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & $env:GODOT_BIN --headless --import --path "$env:GITHUB_WORKSPACE" 2>&1 | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Unified checks
+        shell: pwsh
+        run: |
+          & .\scripts\check\run_all.ps1 -Godot "$env:GODOT_BIN" -OutDir "$env:RUNNER_TEMP\card-ci"
+          exit $LASTEXITCODE
+
+      - name: Upload check logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks-logs
+          path: ${{ runner.temp }}/card-ci
+          if-no-files-found: warn

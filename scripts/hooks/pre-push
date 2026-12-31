@@ -1,0 +1,62 @@
+#!/bin/sh
+# ============================================================================
+# pre-push - run the full unified checks before every git push (P0-3)
+# ----------------------------------------------------------------------------
+# Install once per clone (repo-local config, idempotent):
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hooks/install.ps1
+# Equivalent manual setup:
+#   git config core.hooksPath scripts/hooks
+#
+# Emergency bypass only (default is the full run):
+#   CARD_SKIP_PRE_PUSH=1 git push
+#
+# Git passes <remote-name> <remote-url> as $1/$2 and the ref lines on stdin;
+# this hook ignores them and always runs every local headless check via
+# scripts/check/run_all.ps1. Exit status is passed back to git unchanged
+# (non-zero blocks the push). Never run this hook by committing/pushing in a
+# test: simulate it directly, e.g. `sh scripts/hooks/pre-push origin <url>`.
+# ============================================================================
+
+if [ "${CARD_SKIP_PRE_PUSH:-}" = "1" ]; then
+    echo "[pre-push] SKIPPED by CARD_SKIP_PRE_PUSH=1 (emergency bypass only)." >&2
+    exit 0
+fi
+
+# Drain the ref lines git writes to stdin so git never blocks on a long list.
+# When run manually from a terminal (stdin is a tty), nothing is consumed.
+if [ ! -t 0 ]; then
+    cat >/dev/null
+fi
+
+REPO_ROOT=$(git rev-parse --show-toplevel) || {
+    echo "[pre-push] ERROR: not inside a git work tree." >&2
+    exit 1
+}
+RUN_ALL="$REPO_ROOT/scripts/check/run_all.ps1"
+if [ ! -f "$RUN_ALL" ]; then
+    echo "[pre-push] ERROR: unified entry not found: $RUN_ALL" >&2
+    exit 1
+fi
+
+if command -v powershell.exe >/dev/null 2>&1; then
+    PS=powershell.exe
+elif command -v powershell >/dev/null 2>&1; then
+    PS=powershell
+elif command -v pwsh >/dev/null 2>&1; then
+    PS=pwsh
+else
+    echo "[pre-push] ERROR: powershell.exe/powershell/pwsh not found on PATH." >&2
+    echo "[pre-push] Fix: install PowerShell or use CARD_SKIP_PRE_PUSH=1 git push (emergency only)." >&2
+    exit 1
+fi
+
+echo "[pre-push] running full checks via scripts/check/run_all.ps1 ..." >&2
+"$PS" -NoProfile -ExecutionPolicy Bypass -File "$RUN_ALL"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    echo "[pre-push] BLOCKED: unified checks failed (exit $rc). Push was not allowed by this hook." >&2
+    echo "[pre-push] Fix the failure, or for an emergency bypass: CARD_SKIP_PRE_PUSH=1 git push" >&2
+    exit "$rc"
+fi
+echo "[pre-push] OK: unified checks passed." >&2
+exit 0

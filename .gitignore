@@ -26,6 +26,7 @@
 
 # 开发资料（2026-12-31 起入库：提示词 / 技能 / 经验 / 工具；用户临时要在外面拉取）
 !.dsh/
+!.github/
 !AGENTS.md
 !开发计划.md
 !game_test_skill.md

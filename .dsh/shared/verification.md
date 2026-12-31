@@ -44,6 +44,36 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
   中文路径变乱码 → 误报 40）。写不了 `user://` 的环境里引擎会启动即崩（signal 11），
   `run_gate.ps1` 已用 `--log-file <可写目录>` 绕开，并把同一路径用 `--log-path=` 传给 harness。
 
+### 1.1.1 统一入口与 pre-push（P0-3，2026-12-31 起）
+
+**一条命令跑本机全量 headless 检查**（在仓库根目录）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check\run_all.ps1
+# 指定 Godot / 本次日志根目录 / seed（seed 默认 20261124）：
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check\run_all.ps1 -Godot <godot_console.exe> -OutDir <可写目录> -Seed 20261124
+```
+
+- **按顺序含 5 项**：[check_norms.ps1](../../scripts/check/check_norms.ps1) → [check_data.ps1](../../scripts/check/check_data.ps1) → [run_gate.ps1](../../scripts/test/run_gate.ps1) `-Case all -Golden compare` → `run_gate.ps1 -Case error_probe -Golden off` → [action_consistency.tscn](../../scripts/test/action_consistency.tscn)（headless，沿用 §1.3 的命令，另加 `--log-file` 指向本次 run 目录）。[run_all.ps1](../../scripts/check/run_all.ps1) 不重复实现检查逻辑，只调用既有脚本/命令并汇总。
+- **Godot 解析**：`-Godot` → `$env:GODOT_BIN` → `scripts/test/run_gate.ps1` 的默认路径（按 UTF-8 读取）。`run_all.ps1`、钩子与安装脚本均为 ASCII，避免 Windows PowerShell 5.1 对无 BOM UTF-8 的误读；解析失败直接报 `ENV-ERROR godot-not-found`。
+- **判定真值**：每项都必须子进程退出码 0 **并且**捕获输出里有真值 SUMMARY 才算 PASS——`[check] SUMMARY pass=N fail=0`（且 N>0）、`[data] SUMMARY errors=0 warnings=N`、`[gate] SUMMARY pass=N fail=N result=PASS seed=<请求的 seed>`（compare、error_probe 各一条）、`[consistency] SUMMARY result=PASS seed=<请求的 seed>`。缺 SUMMARY、FAIL、退出码非 0、seed 不符都算失败；`check_data` 的 warnings 与 `check_norms` 的 WARN 不改变该项 PASS（沿用各脚本既有契约）。
+- **退出码**：`0` = 5/5 全 PASS；`1` = 至少一项 FAIL（含缺 SUMMARY）；`40` = 环境错（Godot/helper 不存在、输出根不可写）。各步跑完后再给出 `[run_all] VERDICT=...` 汇总（Godot 路径预检失败会在启动检查前直接 40）。
+- **日志位置**：默认根 `%TEMP%\card-run-all\`；每次新建唯一 `run-<yyyyMMdd-HHmmss>-<id>\`，不覆盖旧运行或证据目录。`-OutDir` 只作为根目录，仍会在其下新建本次 run 子目录。run 内有 `01-check_norms.log`、`02-check_data.log`、`02-check_data.godot.log`、`03-run_gate_compare.log`、`04-error_probe.log`、`05-action_consistency.log`、`05-action_consistency.godot.log`、`summary.txt`、`summary.json`；`run_gate` 自己的 `gate-output.txt`/`godot.log` 在其 `run_gate_compare\`、`error_probe\` 子目录。排查先看 `summary.txt`，再按失败项看对应日志。
+- **耗时提示**：2026-12-31 本机实跑（Windows PowerShell 5.1，Godot 4.7.1 mono official，seed=20261124）：全量 `run_all.ps1` **约 7–8 秒**（首轮 wall 7s，各项 0.5/1.2/2.0/1.6/1.4s；文档改完后的最终回归 wall 8s；均 exit 0、5/5 PASS）；pre-push 直接实跑约 8 秒。含两轮 Godot 战斗门禁和 7200 帧上限的一致性测试，不适合每次保存/pre-commit 跑；默认放 pre-push / 里程碑 / 收尾验收。若并发导致偶发失败：只重跑一次 `run_all.ps1` 并保留两次 run 目录，报告注明；不要放宽断言。
+- **范围**：仅 headless 检查，不调用 `run_harness.ps1`、不驱动窗口；一致性命令的 `--log-file` 指向本次 run 目录（不写默认 `user://logs`）。2026-12-31 实跑中一致性进程的 TestDriver autoload 仍打印 `Failed to listen on port 9876: error 22`（窗口 harness 占用；一致性测试不走该 socket），真值 `[consistency] SUMMARY result=PASS seed=20261124`；Godot 退出时还有 ObjectDB/资源泄漏 warning，不影响 SUMMARY/退出码，记录在此不算“无报错”。
+- **失败路径实测 2026-12-31**：`$env:GODOT_BIN='C:\nonexistent\godot.exe'; powershell ... run_all.ps1` → 只输出 `[run_all] ENV-ERROR godot-not-found: C:\nonexistent\godot.exe`，**exit 40**，未启动任何 Godot 检查。另用无输出、exit 0 的占位 `-Godot`（证据目录里的 `noop-godot.cmd`）实测：`check_data`/`gate_compare`/`error_probe` 以 exit 30 报无 SUMMARY，`action_consistency` 子进程 exit 0 但缺 `[consistency] SUMMARY`，run_all 同样判 FAIL，**exit 1**（`VERDICT=FAIL passed=1 failed=4 total=5`）；也就是“子进程退出码 0 但没拿到真值 SUMMARY”绝不会算 PASS。
+
+**pre-push 钩子**（默认全量，紧急可跳过）：
+
+- 安装（幂等，写本仓库本地配置 `core.hooksPath=scripts/hooks`）：
+  `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hooks\install.ps1`
+  等价手工：`git config core.hooksPath scripts/hooks`。若本地 `core.hooksPath` 已有别的值，安装脚本会拒绝（exit 1）；确认要覆盖才加 `-Force`；脚本重复运行第二次起输出 `already installed` 且不改配置。卸载/恢复：`git config --unset core.hooksPath`（若原先是别的值就改回原值）。
+- [pre-push](../../scripts/hooks/pre-push)（POSIX sh，Git for Windows 的 sh 执行）忽略 `<remote-name> <remote-url>` 与 stdin 的 ref 列表，直接跑 `scripts/check/run_all.ps1` 全量；非零退出码原样返回给 git，阻止 push。Windows 上不依赖 POSIX 执行位；类 Unix 检出如缺执行位先 `chmod +x scripts/hooks/pre-push`。
+- **紧急跳过**（默认永远全量；只用于紧急情况）：`CARD_SKIP_PRE_PUSH=1 git push`（PowerShell：`$env:CARD_SKIP_PRE_PUSH='1'; git push`）。只识别值 `1`，其它值照常跑。跳过时钩子只打印 `[pre-push] SKIPPED ...` 并 exit 0，不调用任何检查。
+- 2026-12-31 验证（**未真的 git push/commit/stash**）：直接 `sh scripts/hooks/pre-push origin https://example.invalid/card.git` → 全量 5/5 PASS、exit 0（约 8 秒）；`CARD_SKIP_PRE_PUSH=1 sh ...` → exit 0 且立即跳过；`GODOT_BIN='C:\nonexistent\godot.exe' sh ...` → exit 40 且打印 BLOCKED；`git -c core.hooksPath=scripts/hooks hook run pre-push -- origin https://example.invalid/card.git` → 经 git 调用同一钩子，5/5 PASS、exit 0。安装脚本的幂等与拒绝覆盖/`-Force` 已实测，验证完已把本地 `core.hooksPath` 恢复为未设置（即当前克隆仍**未**自动启用钩子，需按上面命令安装）。
+
+**CI（可选，尚未在 GitHub 实跑）**：[.github/workflows/checks.yml](../../.github/workflows/checks.yml) 在 `push` / `pull_request` / `workflow_dispatch` 上，用 `windows-latest` 下载 Godot `4.7.1-stable` mono win64 官方 release（`https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_mono_win64.zip`，SHA-256 `764a089809fb1a6f745686ce9f6d3ca83adce8fb60fb9a4e2324b63baaebaa45`；版本/资产地址与 digest 于 2026-12-31 经 GitHub API `releases/tags/4.7.1-stable` 查得），`--headless --import` 后跑 `run_all.ps1`，并上传日志 artifact。**此工作流未在 GitHub 上实跑，待首个 PR/推送验证**；本轮只有本地入口/钩子证据。`.gitignore` 已加 `!.github/` 让工作流可被 git 跟踪；本地 pre-push 钩子不会在云端生效，CI 与钩子互不替代（CI 不能替代本地窗口 harness 的验证）。
+
 
 ## 1.2 驱动 / 盲测验证（2026-11-25）
 
@@ -96,7 +126,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 
 ## 2. 门禁设计（待落地）
 
-每个检查一个独立命令；`gate_all` 串联；快速检查进 pre-commit，全量进 pre-push / 里程碑。
+每个检查一个独立命令；统一入口 `run_all.ps1` 串起全量（§1.1.1；只接 pre-push，未接 pre-commit）。
 
 | 命令 | 检查 | 速度 | 何时 |
 |---|---|---|---|
@@ -106,7 +136,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 | `gate_effect` | AGENTS.md 红旗：效果里直接改 `hp/block`、硬编码 `if has_buff`、钩子定义未 trigger、`暂时/先这样/TODO` | 快 | 每次 |
 | `gate_test` | 回归测试场景：固定 seed、足够 `--quit-after` 帧数、解析 PASS/FAIL —— **已落地 1 个用例**：`run_gate.ps1`（`battle_baseline` + `error_probe`） | 慢 | pre-push / 里程碑 |
 | `gate_diff` | 改动是否只在任务范围；无残留 `print`、无 `taskkill` 通配符、无未跟踪的必需文件 | 快 | 每次 |
-| `gate_all` | 按快→慢串联，失败即停，输出可指导修复 | — | pre-push / 里程碑 |
+| `gate_all` | **已落地为 `scripts/check/run_all.ps1`**（§1.1.1）：固定顺序串 5 项，某项失败也继续跑完再汇总，最终非零退出 | 本机约 7–8s | pre-push / 里程碑 / 收尾 |
 
 ### 门禁输出约定
 ```
@@ -150,7 +180,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 - 门禁不能证明"好玩"；可玩性靠盲测 + 玩家日记，不靠门禁。
 - 门禁不能证明"需求被正确理解"；AC 由 designer/用户确认。
 - 驱动流程**没有进门禁**：完整玩家流程靠 `card-game-driver` 实跑，换 seed / 新地图要重跑。
-- 一致性测试（`action_consistency.tscn`）是**独立命令**，没接进 `run_gate.ps1`；改战斗入口后要手动跑。
+- 一致性测试（`action_consistency.tscn`）是**独立命令**，没接进 `run_gate.ps1`；改战斗入口后要手动跑（已接入统一入口 `run_all.ps1`，见 §1.1.1）。
 - 旧 `reward:back` / `RewardScreen` 记录不代表当前入口；现在是胜利返图后展示一次性结算浮窗。
 - 动作 id 不稳定是设计使然：卡 `play:<instance_id>` 每次进战斗变、地图 `map:node:<uid>` 每局变——必须每次 `get_actions` 重新拿，不能缓存。
 - `user://` 写失败只在受限会话（Low IL）出现（2026-11-25 两轮复验）；正常权限可写，`开始游戏 → 确认` 会真的覆盖 `user://savegame.json`（`scripts/save_manager.gd:9`）。
@@ -168,7 +198,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 仍待办：
 
 - `scripts/test/` 的 git 暂存需要重跑一次 `git add scripts/test/`（旧快照问题，见 task 实现报告）。
-- 其余 6 个门禁（parse/scene/data/effect/diff/all）仍未落地；`gate_all` 只预留了位置。
+- 其余 6 个门禁（parse/scene/data/effect/diff/all）仍未落地；`gate_all` 只预留了位置。（2026-12-31 更新：data 检查与统一入口 `run_all.ps1` 已落地，见 §1.1.1；parse/scene/effect/diff 等仍未独立落地。）
 - 干净检出问题（`addons/` + `MCPRuntimeProbe`）需要用户决定：放行 `addons/` 还是去掉该 autoload。
 
 > 运行时门禁只覆盖它编码的那一个用例；`PASS` 不等于"功能没问题"。
