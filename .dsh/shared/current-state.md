@@ -1,8 +1,8 @@
 # 当前状态（Current State）
 
-> 最后更新：2026-12-31（源码与离线模拟，未启动 Godot）。本轮看 §2.13；§2.1–2.12 为原环境的历史记录，包括当时的路径、行号、WIP、门禁和截图，不代表这次检出。
+> 最后更新：2026-12-31（源码与离线模拟 + 晚间本机 Godot 4.7.1 实机验收，见 §2.13 末条）。本轮看 §2.13；§2.1–2.12 为原环境的历史记录，包括当时的路径、行号、WIP、门禁和截图，不代表这次检出。
 > 实机验收：2026-12-31 晚 · 本机 Godot 4.7.1 · `84da2909` + 黄金基线更新 —— 门禁 238/238 PASS、一致性 steps=8 PASS、数据校验 PASS、规范自检 23/0（见 §2.13 末条）。
-> 本轮工作区：独立分支 `jieding-card-engine-spec-and-core-refactor`，`HEAD` 与 `origin/main` 同为 `9e0261bfad8f4bece5eb6e506c206bbd128d51fd`，开工 `git status --porcelain` 为空；本轮改动未提交。
+> 本轮工作区：`main`，`HEAD` 与 `origin/main` 同为 `7ba14b305e78ecd9aff44002dfd4ed3f0acfe368`（`84da2909` 重构 + 黄金基线更新为 5 回合），开工 `git status --porcelain` 为空（工作区干净）。
 > 注意：2026-12-31 起开发资料（`.dsh/skills`、`.dsh/shared`、`AGENTS.md`、`test_scene/`、`tools/` 等）已纳入版本库，改动会出现在 git status；`.dsh/work/` 任务产物仍默认忽略
 > 规则：**先核对，再相信。** 本文件的每条"事实"都应能追溯到代码/命令；不确定的放"待验证"。
 

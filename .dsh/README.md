@@ -1,6 +1,6 @@
-# .dsh — 卡牌项目角色套件 v0.3
+# .dsh — 卡牌项目角色套件 v0.6
 
-> 最后更新：2026-11-24
+> 最后更新：2026-12-31
 > 这目录是项目级 skill + 共享事实 + 任务产物。不是插件，不需要安装。
 
 ## 入口
@@ -72,7 +72,9 @@ PM 先理解这次要的结果，先看可行性；只要结论就给结论/证�
 
 ## 状态
 
-v0.5（2026-11-27）：新增两条素材链路（`sfx-generation` / `art-asset-generation`）。工具在 `tools/`（刻意不进 git），参数与 SVG 源在 `art_assets/`（进 git），成品在 `assets/`。
+v0.6（2026-12-31）：按 `7ba14b30` 核对 10 个 skill 与项目文档：素材参数 / SVG 源已并入 `assets/`，`tools/` 已随 D-014 入 git；`card-game-driver` 补选牌动作、`card-implementer` / `AGENTS.md` 去掉已删除的 `deal_damage()`。当前口径：门禁 `pass=238 fail=0`、规范自检 23/0（见 `shared/current-state.md` §2.13）。
+
+v0.5（2026-11-27）：新增两条素材链路（`sfx-generation` / `art-asset-generation`）。工具在 `tools/`，参数与 SVG 源已并入 `assets/`（D-014 起 `tools/` 也随仓库入库），成品在 `assets/`。
 
 v0.4（2026-11-25）：新增 `card-game-driver`（23 条命令逐条实测 + `scripts/test/run_harness.ps1`）；`card-playtester` 接上驱动，能真跑一局并写日记。门禁仍 21/21。
 
@@ -82,4 +84,4 @@ v0.3（2026-11-24）：重写为提示词风格；可裁剪流程；PM 内置参
 
 1. ~~修 harness baseline~~（2026-11-24 起可用；2026-11-25 补齐完整玩家流程驱动与两个 skill）。
 2. 拿一次真实请求验证这套提示词；卡住了再改，不提前加流程。
-3. 把素材接进游戏：目前 `assets/audio/sfx`、`assets/fx` 只有产出，没有任何场景在消费。
+3. 把素材接进游戏：目前没有场景在消费音效 wav 与 fx 帧序列（`assets/fx/` 只剩 3 个 preset，帧序列产物已删、要用再跑 `tools/fx/gen_fx.py`；`assets/audio/sfx` 当前不存在，要用再跑 `tools/sfx/gen_sfx.py`）。

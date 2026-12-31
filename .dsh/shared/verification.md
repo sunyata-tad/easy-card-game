@@ -1,6 +1,6 @@
 # 验证与门禁（Verification）
 
-> 最后验证：2026-11-25（新增驱动/盲测两个 skill 的实跑验证；门禁仍 21/21）
+> 最后验证：2026-12-31（本机 Godot 4.7.1 实跑：门禁 238/238、error_probe 4/4、一致性 steps=8；见下方 2026-12-31 行）
 > **版本边界（2026-12-31）**：旧实测只属于当时的输入路径与环境，不能证明本轮运行结果。`9e0261bf` 之后的入口以 §1.1、§5 和 [引擎运行规范 §8](../../doc/architecture.md) 为准；§1.2、§1.3 和 §6 保留历史证据。
 > **2026-12-31 晚实跑（本机 Godot 4.7.1，`84da2909` + 黄金基线更新）**：`run_gate.ps1 -Golden compare` → `pass=238 fail=0 result=PASS`；`-Case error_probe -Golden off` → 4/0 PASS；`action_consistency.tscn` → PASS steps=8；`check_data.ps1` → PASS errors=0 warnings=1；`check_norms.ps1` → 23/0。窗口实机、动画、存档等仍未覆盖，见 [current-state.md](current-state.md) §3。
 > 原则：**通过 ≠ 无问题。** 门禁只覆盖它编码的类别；verifier 仍要读 diff、做判断。
@@ -144,7 +144,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 ## 5. 已知限制
 
 - `all` 运行 `battle_baseline` 和 `battle_requests`；错误探针另跑。前者仍是 6×斩击 vs 哥布林的合成夹具，不是可配置的玩家出战卡组；后者见 [针对性用例](../../scripts/test/battle_request_cases.gd)。不覆盖全流程、多敌人长局或存档往返。
-- `--golden=compare` 仍是默认值。旧基线直接传出牌数组，没有从手牌移出、没有目标骰，既绕开配对又可能重复回收。新驱动真实选槽、装牌、指向、确认，并按实例检查回收。精确血量与回合数仍按旧文件比较，预计会报差异，不能为变绿重录、禁用或跳过比较。
+- `--golden=compare` 仍是默认值。旧 2 回合基线来自旧驱动（直接传出牌数组，未移出手牌、没有目标骰），已作废；2026-12-31 晚主人确认新版规则无误后，`battle_baseline.json` 已更新为 5 回合（玩家 HP 45→36、哥布林 12→7→2→2→0）。不能用"重录"代替规则核对：要改黄金必须说明规则依据并复跑 compare。
 - `test_scene/` 与开发工具已纳入仓库，手工脚本仍不是门禁；`scripts/test/` 才是。历史检出缺插件的判断不外推到当前版本。
 - gdmcp 依赖编辑器连接；编辑器未开时只能做静态检查 + 上面这条 headless 门禁。
 - 门禁不能证明"好玩"；可玩性靠盲测 + 玩家日记，不靠门禁。

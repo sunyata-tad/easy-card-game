@@ -1,38 +1,30 @@
 # 项目简报（聊天用）
 
-> 最后更新：2026-11-24
+> 最后更新：2026-12-31
 > 用途：给 QQ 聊天助理/外部会话快速了解项目状态。项目事实以 `current-state.md` 和代码为准。
 
 ## 当前目标
 
-**长期项目**，已定方向：**继续开发（A）+ 渐进重构**，不另起新项目（见 `decisions.md` D-008）。
-用户原话要点：实质进度可丢，关键是**思路/灵感**要留下来（→ `ideas.md`）。
+**长期项目**，已定方向：**继续开发（A）+ 渐进重构**（见 `decisions.md` D-008）；2026-12-31 起玩法依据 `doc/battle-rules.md` v0.4 与 `doc/architecture.md`。
 
 ## 进行中
 
-- 无。本轮已收尾并提交（`9e4a7e18`）。
+- 无。（2026-12-31 晚：重构 + 黄金基线更新已提交并推送；后续 P0：扩门禁覆盖、窗口实机、CI。）
 
-## 上次完成（2026-11-24 一天做的事）
+## 最近完成（2026-12-31）
 
-- **门禁落地**（`420635c6`）：`scripts/test/run_gate.ps1` 一条命令 21 条断言、约 3 秒、可反证；`get_errors` 改为读引擎日志（真能捕获错误）。
-- **删旧世界 281 行**（`b916e995` + `9e4a7e18`）：死函数、`TurnManager` 整类、旧状态、旧字段；门禁保持 21/21，用户 WIP 一行未丢。
-- **A/B 评估定案**：先出评估报告，harness 落地后复评，最后用试点验证"加内容不改主体"→ 选 A。
-- **文档资产**：`ideas.md`（机制灵感）、`retro.md`（过程复盘）、`conventions.md`（格式规范）、`D-007`/`D-008`。
-- 仓库策略：公开仓库只收录游戏内容，`.dsh/`、`AGENTS.md`、`开发计划.md`、`test_scene/` 等开发产物不入库。
+- `84da2909` 卡牌引擎核心重构：battle_controller 拆出 turn_plan / play_order / attack_effects / card_selection；effect_resolver / ui_controller 简化；测试走真实 request_* 玩家路径，新增 battle_request_cases 内存用例。
+- `7ba14b30` 黄金基线按新版规则更新为 5 回合；`run_gate.ps1 -Golden compare` = pass=238 fail=0；error_probe 4/4；action_consistency steps=8 PASS；check_data errors=0；check_norms 23/0。
+- `78cbf84f` / `9e0261bf`：开发资料（提示词 / 技能 / 经验 / 工具）并入公开仓库（D-014）；12 月功能更新与素材合并收进 git。
+- 规则决策：D-015～D-020（准备揭速、整批预留扣费、组牌按卡种、敌人禁用免骰、杀意自伤、击杀认实际命中）。
 
 ## 阻塞
 
 - 无。
 
-## 下一步建议
+## 下一步（P0）
 
-1. **补钩子 ctx**（最便宜）：给 `on_kill_enemy` / `calc_attack_mult` 补 target（约 3 行 × 2），解锁"击杀取卡""背刺"这类卡。
-2. **加 2–3 张卡**验证内容产能（试点实测：钩子型卡 ≈ 2 文件 35 行；纯数值卡 = 1 个 JSON）。
-3. 大件留到有明确设计再做：拆 `ui_controller`（2437 行）、对拼走钩子、`on_blocked` 补攻击者。
-
-## 最近提交
-
-- `9e4a7e18 wip: 保存工作区改动（玩法随机收口 + 剩余死代码清理）`
-- `b916e995 refactor: 删除无引用的旧符号与 TurnManager 整类`
-- `4801cfa2 chore: 公开仓库只收录游戏内容；补齐门禁配套配置`
-- `420635c6 test: 战斗验收门禁 —— 一条命令 21 条断言 + 黄金基线 + get_errors 真源`
+1. 扩门禁覆盖：多敌人、DEFEAT、牌组耗尽、被动、同归于尽、存档失败、延迟时点。
+2. 用 `card-game-driver` 跑窗口实机主流程并留证。
+3. CI / pre-push：串起 run_gate.ps1、action_consistency、check_data、check_norms。
+（P1：拆长文件 ui_controller / battle_controller / effect_resolver；P2 只整理待确认清单。）

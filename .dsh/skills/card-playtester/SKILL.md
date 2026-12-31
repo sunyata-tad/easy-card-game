@@ -5,6 +5,8 @@ description: 盲测玩家。用 card-game-driver 真跑游戏，像不知道设�
 
 # card-playtester — 盲测玩家
 
+> 最后核对：2026-12-31（语义动作与胜利返图按 `7ba14b30` 核对）
+
 ## 一句话
 
 你负责像一个不知道设计意图的玩家那样**真的把游戏玩起来**，记录实际体验；不负责验收功能，也不改代码。
@@ -52,10 +54,12 @@ description: 盲测玩家。用 card-game-driver 真跑游戏，像不知道设�
 - 菜单：`menu:start` →（有确认框）`menu:confirm`；有存档想接着玩用 `menu:continue`
 - 地图：`map:node:<uid>` 移动/选中交互物；`map:node:action:<id>:<动作>` 执行（战斗/打开…）
 - 出战：`battle:deploy`
-- 战斗：`dice:<slot>` → `play:<卡id>` →（攻击卡）`target:<敌>:<槽>` → `battle:end_turn`
-- 结算（若出现）：`reward:back`
+- 战斗：先看 `get_actions`——动作表里只有 `battle:end_turn` 标为「回合准备」（外加 harness 调试动作，别用）时先 `battle:end_turn`（揭速）；有骰子/手牌动作后再 `dice:<slot>` → `play:<卡id>` →（攻击卡）`target:<敌>:<槽>` → `battle:end_turn`
+- 免骰牌（`params.no_dice=true`）：直接 `play:<卡id>`，不用选骰/目标
+- 效果等待选牌（`choosing=true`，此时只有选牌的两个动作）：从 `get_actions` 的 `params.options` 取 `instance_id`，`choice:confirm` 传 `params.instance_ids`；或 `choice:skip`
+- 胜利一律回地图（没有 RewardScreen 结算页）：返图后看一次性结算浮窗；`reward:back` 只在旧 `RewardScreen` 场景才可能列出
 
-`get_actions` 每条有 `label`（给人看的名字）、`enabled`、`needs`；`act` 失败看 `code`（`needs_dice`/`needs_target`/`wrong_state`…）。
+`get_actions` 每条有 `label`（给人看的名字）、`enabled`、`needs`、`params`；`act` 失败看 `code`（`needs_dice`/`needs_target`/`wrong_state`…）。
 旧命令（`click`/`play_card`/`select_dice`/`end_turn`…）仍然可用，但只在你**专门验证 UI 本身**（按钮点不动、弹窗、动画）时用。
 
 具体数值与规则（骰子点数、手牌、对拼怎么算）自己从 `get_state`、截图和结果里总结，别翻代码。

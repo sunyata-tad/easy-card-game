@@ -5,6 +5,7 @@
 > **已过期（2026-11-25）**：本文说 TestDriver 是常驻 autoload（实际要 `-- --harness`），并教用 `taskkill /f /im Godot*`（违反 `AGENTS.md` 进程规则）。
 > 现行做法见 `.dsh/skills/card-game-driver/SKILL.md`：`scripts/test/run_harness.ps1` 起游戏、`test_scene/game_test_tool.py` 批量操作、`run_harness.ps1 -Stop` 只停自己起的进程。
 > 本文留作历史，**不要照着做**。
+> **2026-12-31 核对**：正文仍是 2026-11 的历史稿。现行语义动作（选牌 `choice:*`、免骰牌）、旧命令转调 `request_*`、胜利一律回地图（不再有 RewardScreen 结算页）都以 `.dsh/skills/card-game-driver/SKILL.md` 为准；下面的启动命令与 `taskkill` 禁止执行。
 
 ## 设计原理
 
@@ -38,9 +39,11 @@ TestDriver (Godot autoload, socket 服务器)
 
 ## 工具使用
 
-### 启动游戏
+### 启动游戏（历史示例，禁止执行）
 
 游戏必须以带 TestDriver autoload 的方式运行（socket 服务器自动启动）：
+
+> 已过期：示例缺 `-- --harness`，TestDriver 不会监听。现行启动用 `scripts/test/run_harness.ps1`（见 `card-game-driver`）。
 
 ```bash
 start "" "D:\游戏开发\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64_console.exe" --path "D:\游戏开发\项目文件\card"
@@ -198,6 +201,8 @@ python test_scene/game_test_tool.py -f commands.json -o result.json
 
 ### 出牌策略参考
 
+> 历史口径（2026-11-25）：数值与现行可能有出入（例：`烈斩` 现为 3 费）；现行以 `data/cards/` 与游戏为准。
+
 | 卡牌 | 伤害/护甲 | cost | 用途 |
 |------|----------|------|------|
 | 斩击 | 5伤害 | 0 | 低费补刀 |
@@ -221,7 +226,9 @@ python test_scene/game_test_tool.py -f commands.json -o result.json
 | 场景异常 | get_state 返回意外场景 | 截图分析 |
 | 游戏崩溃 | 进程消失 | 重启游戏进程 |
 
-### 重启游戏
+### 重启游戏（禁止执行下方 taskkill）
+
+> 按映像名 `taskkill /f /im Godot*` 会杀到编辑器，违反 `AGENTS.md`。只按 PID 停自己起的测试进程：`scripts/test/run_harness.ps1 -Stop`（见 `card-game-driver`）。
 
 ```bash
 taskkill /f /im Godot_v4.7.1-stable_mono_win64_console.exe

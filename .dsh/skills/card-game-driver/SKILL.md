@@ -5,6 +5,8 @@ description: 用 TestDriver socket 驱动卡牌项目（Godot 4.7）跑真实玩
 
 # card-game-driver — 游戏驱动
 
+> 最后核对：2026-12-31（语义动作、请求入口与胜利返图按 `7ba14b30` 核对）
+
 ## 一句话
 
 通过 `scripts/test/test_driver.gd` 的 socket 接口操作正在运行的游戏，像玩家一样点按钮、选骰子、出牌、选目标、结束回合，并把**状态、截图、引擎报错**带回来。
@@ -99,34 +101,37 @@ python test_scene/game_test_tool.py -t 120 -d <截图目录> -f batch.json -o re
 → {"matched": true, "waited": 0.4, "state": {...}}
 ```
 
-- `act` 默认等状态稳定（3 次轮询 / 超时）；`battle:end_turn` 会等过 `RESOLVING/TURN_END/ENEMY_SELECT`。等不到 → `code="timeout"`（动作可能已生效，看 `state`）。
-- `wait_until` 条件可组合（逗号=同时满足）：`scene=<stem>`、`battle=<状态机名>`、`awaiting_target=true|false`、`turn>=N` / `turn<=N`。`turn` 从第一次 `PLAYER_SELECT` 记 1。
-- 错误码：`wrong_state`（相位/场景不对）、`not_found`（id 不存在/旧卡）、`disabled`（按钮/槽位/能量不允许）、`needs_dice`（该先选骰）、`needs_target`（还有攻击卡没选目标）、`timeout`。
+- `act` 默认等状态稳定（连续 3 次轮询相同；`timeout` 默认 8s）；`battle:end_turn` 与 `choice:*` 会等过 `RESOLVING/TURN_END/ENEMY_SELECT`（等待选牌 `choosing=true` 是稳定点）。等不到 → `code="timeout"`（动作可能已生效，看 `state`）。
+- `wait_until` 条件可组合（逗号=同时满足）：`scene=<stem>`、`battle=<状态机名>`、`awaiting_target=true|false`、`choosing=true|false`、`turn>=N` / `turn<=N`。`turn` 从第一次 `PLAYER_SELECT` 记 1。
+- 错误码：`wrong_state`（相位/场景不对）、`not_found`（id 不存在/旧卡）、`disabled`（按钮/槽位/能量不允许）、`needs_dice`（该先选骰）、`needs_target`（还有攻击卡没选目标）、`timeout`。被拒的请求可带 `error` 文字，以 `code` 为准。
 
 ### 动作 id
 
 | 类别 | id | 说明 |
 |---|---|---|
-| 卡 | `play:<CardData.instance_id>` | 每次进战斗会变；从 `get_actions` 拿，不要猜 |
+| 卡 | `play:<CardData.instance_id>` | 每次进战斗会变；从 `get_actions` 拿，不要猜。免骰牌（`params.no_dice=true`）直接打出，不用选骰/目标 |
 | 骰子 | `dice:<slot>` | 选中/切换激活骰子 |
 | 卸骰 | `unload:<slot>` | 只有该槽装了牌才出现 |
-| 目标 | `target:<enemy_idx>:<slot_idx>` | 只在 `awaiting_target=true` 时出现 |
-| 推进回合 | `battle:end_turn` | 相位自动分派：回合准备 / 回合开始 |
-| 地图 | `map:node:<uid>` | 楼层 `layer_N`；交互物 `interactable:<id>`；动作 `action:<id>:<动作>` |
-| 流程 | `menu:start` / `menu:continue` / `menu:confirm` / `battle:deploy` / `reward:back` | 菜单/确认/出战/结算 |
+| 目标 | `target:<enemy_idx>:<slot_idx>` | 等待目标时出现；索引按完整敌人数组（含已死敌人）与槽位 |
+| 选牌回应 | `choice:confirm` / `choice:skip` | 只在 `choosing=true`（效果等待选牌）时出现，此时没有其他战斗动作；`confirm` 传 `params.instance_ids`（数组，从 `get_actions` 的 `params.options` 取），`skip` 不用参数 |
+| 推进回合 | `battle:end_turn` | 相位自动分派：`TURN_PREPARE` 时只有 `battle:end_turn`（标签「回合准备」，揭速）与 harness 调试动作；`PLAYER_SELECT` 是标签「回合开始」的确认（整批扣费 + 结算） |
+| 地图 | `map:node:<uid>` | 楼层 `layer_N`；交互物 `map:node:interactable:<id>`；动作 `map:node:action:<id>:<动作>` |
+| 流程 | `menu:start` / `menu:continue` / `menu:confirm` / `battle:deploy` | 菜单/确认/出战 |
+| 旧兼容 | `reward:back` | 只在 `RewardScreen` 场景列出（现行胜利一律回地图，不再进入；结算为返图后的一次性浮窗） |
+| 调试（harness） | `debug:kill_enemies` / `debug:boost_speeds` | 只用于造胜利 / 加速对拼验证；不是玩家动作，不算自然流程证据 |
 
-典型一回合：`battle:end_turn`（准备）→ `dice:0` → `play:<id>` → `target:0:0` → `battle:end_turn`（结算）→ `wait_until battle=PLAYER_SELECT`。
+典型一回合：`battle:end_turn`（准备，揭速）→ `dice:0` → `play:<id>` → `target:0:0` → `battle:end_turn`（确认，扣费并结算）→ `wait_until battle=PLAYER_SELECT`。速度在准备时揭示，装卸/改目标/确认都不重掷；普通牌装槽只预留费用，确认时才整批扣费（`doc/battle-rules.md` §2.1、§4）。
 
-## 旧命令（legacy，23 条仍保留）
+## 旧命令（legacy 命令仍保留）
 
-> 仍可用，语义没动；只建议在**验证 UI 本身**（按钮/弹窗/坐标/动画/截图问题）时用。
-> 正常驱动请用上面的 `act`；用旧命令时按钮文字/卡名仍要以 `-o` 的 JSON 为准。
+> 命令名与参数保留；2026-12-31 核对 `scripts/test/test_driver.gd`：它们也转调同一套 `request_*`，只有真实请求被受理才返回成功（失败返回 `success:false` + `error=<code>`）。只建议在**验证 UI 本身**（按钮/弹窗/坐标/动画/截图问题）时用。
+> 正常驱动请用上面的 `act`；用旧命令时按钮文字/卡名仍要以 `-o` 的 JSON 为准。下表是 23 条常用 legacy 命令；`test_driver.gd` 另有 `hover_at` / `click_at` / `release_at` 三条坐标输入命令（不是玩家语义动作）。
 
 
 | 命令 | 参数 | 实测行为 / 注意 |
 |---|---|---|
 | `ping` | — | 返回 `pong`；启动后先发它 |
-| `get_state` | — | 非战斗：`scene`、`scene_file`、`scene_children`。战斗额外给 `hand`、`enemies`、`player`、`dice`、`enemy_dice`、`dice_targets`、`battle_state`、`active_dice`、`awaiting_dice_target`、`draw_pile_count`、`hand_visible` |
+| `get_state` | — | 非战斗：`scene`、`scene_file`、`scene_children`。战斗额外给 `hand`、`enemies`、`player`、`dice`、`enemy_dice`、`dice_targets`、`battle_state`、`active_dice`、`awaiting_dice_target`、`draw_pile_count`、`hand_visible`、`choosing`、`turn`；`player` 里另有 `reserved_energy` / `available_energy` |
 | `get_scene` | — | `{"scene": "MapScreen"}` |
 | `get_scene_info` | — | 场景名 / class / `scene_file` / `in_battle` / 子节点 / 按钮 |
 | `list_buttons` | — | `[{text, path, disabled, visible}]`；弹窗条目 `type:"dialog"`，有取消键时带 `cancel_text`。**自己按 `visible`/`disabled` 过滤**；已关闭但没销毁的弹窗仍会列出（`visible:false`） |
@@ -134,7 +139,7 @@ python test_scene/game_test_tool.py -t 120 -d <截图目录> -f batch.json -o re
 | `select_dice` | `{"index": 0}` | 需要战斗中且索引有效；成功后 `get_state.active_dice` 改变、手牌滑入（`hand_visible=true`） |
 | `unload_dice` | `{"index": 0}` | 右键卸载该骰子装载的卡 |
 | `play_card` | `{"card_name": "烈斩"}` | 先 `select_dice`；装载到该骰子，攻击卡进入等目标状态（`awaiting_dice_target`） |
-| `select_enemy_dice` | `{"enemy_index": 0, "slot_index": 0}` | 攻击卡的选目标。**以 `get_state.dice_targets` 是否变化为准**：没有待选目标时调用不会报错但也不生效 |
+| `select_enemy_dice` | `{"enemy_index": 0, "slot_index": 0}` | 攻击卡的选目标（转调 `request_select_target`）。**以 `get_state.dice_targets` 是否变化为准**；无效请求返回 `success:false` + `error=<code>` |
 | `play_to_target` | `{"card_name","enemy_index","enemy_slot_index"}` | 一步装载 + 选目标；要求 `battle_state=PLAYER_SELECT` 且已选骰子 |
 | `end_turn` | — | 按 `EndTurnButton`；按钮文字会变（`回合准备`/`回合开始`），命令不依赖固定文字 |
 | `inspect` | `{"node_path","props":[...]}` | 从当前场景解析路径（`battle_controller/ui_controller/...`）；只可靠返回**属性**，方法名会返回 Callable 文本 |
@@ -175,11 +180,11 @@ start.tscn（menu:start / menu:continue）
   → map:node:action:<id>:战斗 → PreBattleCardSelect → battle:deploy
   → BattleScene（battle:end_turn 准备 → PLAYER_SELECT）
   → dice:<slot> → play:<id> → target:e:s
-  → battle:end_turn（结算）
-  → 胜利后：无尽模式直接回 MapScreen（battle.gd:188-195）；非无尽/无 endless_layer 才进 RewardScreen（reward:back）
+  → battle:end_turn（确认，扣费并结算）
+  → 胜利一律回 MapScreen（battle.gd `_on_battle_ended`；2026-12-31 核对：结算界面已废弃，返图后显示一次性结算浮窗，不再进 RewardScreen）
 ```
 
-- 对拼是**伤害抵消**（高伤减低压，实测 `烈斩 26` 对敌方卡 14 → 造成 12）；速度影响结算先后，本次没验证拦截等更细判定。
+- （2026-11-25 旧口径，已过期，不要再据此推规则）当时把对拼理解成“高伤减低压”；现行规则见 `doc/battle-rules.md` §2.1/§4/§5：准备时揭速、确认时整批扣费、先护甲再加成再相减、单向拦截要严格更快、防御对是两次单张、`NoClash`/`NoDice` 各自跳过。当时驱动没移出手牌、没选目标骰，2 回合的旧记录作废；黄金基线已按新规则更新为 5 回合。
 - 手牌是**点骰子后才滑入**（`hand_visible`），不是每回合常驻。
 - 菜单 `menu:start` 只在有存档时弹确认；`menu:confirm` 平时返回 `wrong_state`。
 - 正常权限下 `menu:confirm` 会**真的覆盖存档**（先备份，见玩家边界）。
@@ -217,7 +222,7 @@ start.tscn（menu:start / menu:continue）
 {"id": "map:node:action:endless_battle_3:战斗", "label": "战斗",
  "params": {"action": "战斗", "interactable_id": "endless_battle_3"}}
 ```
-执行它 → 直接进 `PreBattleCardSelect`（再 `出戰` 才真正进战斗）。
+执行它 → 直接进 `PreBattleCardSelect`（再 `battle:deploy`（出战）才真正进战斗）。
 
 **别做的事**：别去猜弹窗按钮的坐标；两次点空就停手，改用 `get_actions`。
 `dump_tree` 里弹窗按钮的 rect 有时拿不到（还没 layout 完）。

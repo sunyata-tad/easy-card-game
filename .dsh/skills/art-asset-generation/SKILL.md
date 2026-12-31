@@ -5,6 +5,8 @@ description: 给卡牌项目做程序化素材：SVG 矢量素材（图标/按�
 
 # art-asset-generation — 程序化素材
 
+> 最后核对：2026-12-31（素材已并入 `assets/`，`tools/` 已随 D-014 入 git）
+
 ## 一句话
 
 不产出成品图，产出**源码**：SVG 文本，或 fx 的 preset 参数。成品由脚本渲染出来，改一个数字重跑，全程可 diff、可回退、可批量派生。
@@ -15,41 +17,41 @@ AI 直出 png 的问题不是画得丑，是**不可控**：多轮修改会丢�
 
 | 链路 | 产出 | 适合 | 不适合 |
 |---|---|---|---|
-| **SVG → PNG** | `art_assets/svg/*.svg` → png | 图标、按钮、边框、卡框、任意分辨率的高清 UI | 像素风（矢量不落像素网格，缩放必糊/必锯齿）、厚涂、纹理 |
-| **fx 帧序列** | `art_assets/fx/presets/*.json` → 逐帧 PNG + 精灵条 | 光效、冲击波、扫光、粒子贴图、任何要求帧间严格一致的动效 | 需要手绘笔触的动画、角色逐帧动画 |
+| **SVG → PNG** | `assets/svg/*.svg` → png | 图标、按钮、边框、卡框、任意分辨率的高清 UI | 像素风（矢量不落像素网格，缩放必糊/必锯齿）、厚涂、纹理 |
+| **fx 帧序列** | `assets/fx/presets/*.json` → 逐帧 PNG + 精灵条 | 光效、冲击波、扫光、粒子贴图、任何要求帧间严格一致的动效 | 需要手绘笔触的动画、角色逐帧动画 |
 
-**不做**：插画（用户自己画）、像素风 UI 描点（已有 `art_assets/pixel/` 那套 PIL 流程，别重复造）。
+**不做**：插画（用户自己画）、像素风 UI 描点（已有 `assets/pixel/ui_kit/*.json` → `tools/art/pixel_ui.py` → `assets/ui/pixel_kit/*.png` 那套像素流程，别重复造）。
 
 **先想一下要不要烤帧**：扫光、描边发光、渐变呼吸这类，Godot 里一个 shader + 一张贴图就够，烤成 10 帧序列反而更重、更不灵活。只有在 shader 表达不了（复杂形状变化、逐帧非参数化变化）时才出帧序列。
 
 ## 落点
 
 ```
-art_assets/svg/            SVG 源文件（可 edit，可 diff）· 进 git
-art_assets/fx/presets/     一个动效一个 json · 进 git（这是帧序列的源码）
-art_assets/.cache/         栅格化用的临时 Godot 工程 + appdata（别提交）
-tools/art/svg2png.py       SVG 栅格化（走 Godot，零第三方依赖）· 不入 git
-tools/fx/gen_fx.py         帧序列生成器（numpy + Pillow）· 不入 git
+assets/svg/                SVG 源文件（可 edit，可 diff）· 进 git
+assets/fx/presets/         一个动效一个 json · 进 git（这是帧序列的源码）
+assets/.cache/             栅格化用的临时 Godot 工程 + appdata（脚本运行时创建，别提交）
+tools/art/svg2png.py       SVG 栅格化（走 Godot，零第三方依赖）· 进 git
+tools/fx/gen_fx.py         帧序列生成器（numpy + Pillow）· 进 git
 assets/ui/                 SVG 的成品 png
 assets/fx/<name>/          帧序列 frame_NN.png
 assets/fx/<name>_sheet.png 横排精灵条（Godot SpriteFrames 用）
 ```
 
-工具目录被 `.gitignore` 的白名单挡在外面，刻意不入库：脚本通用、可以整目录拷到别的项目。**SVG 和 preset 必须入库**——它们是素材的源码，工具丢了能重写，源丢了素材就没了。
+工具已随 D-014（2026-12-31）入 git（早期曾刻意不入库），脚本仍通用、可以整目录拷到别的项目。**SVG 和 preset 是素材的源码，必须入库**——工具丢了能重写，源丢了素材就没了。
 
-脚本按自身位置推算项目根（`tools/<类>/xxx.py` → 上两级），不依赖 cwd；fx 的 preset 默认在 `art_assets/fx/presets`，用 `--presets` 可指到别处。
+脚本按自身位置推算项目根（`tools/<类>/xxx.py` → 上两级），不依赖 cwd；fx 的 preset 默认在 `assets/fx/presets`，用 `--presets` 可指到别处。
 
 ## 常用命令
 
 ```powershell
 # SVG -> PNG，3 倍分辨率
-python tools/art/svg2png.py --in art_assets/svg --out assets/ui --scale 3
+python tools/art/svg2png.py --in assets/svg --out assets/ui --scale 3
 
 # 单个文件、指定倍率
-python tools/art/svg2png.py --in art_assets/svg/potion.svg --out assets/ui --scale 2
+python tools/art/svg2png.py --in assets/svg/example/potion.svg --out assets/ui --scale 2
 
 # 只看看会处理哪些文件
-python tools/art/svg2png.py --in art_assets/svg --out assets/ui --dry-run
+python tools/art/svg2png.py --in assets/svg --out assets/ui --dry-run
 
 # 全部动效
 python tools/fx/gen_fx.py
@@ -107,7 +109,7 @@ python tools/fx/gen_fx.py --list
 
 ## 实测坑
 
-- **Godot 需要写 `user://`**：受限环境（沙箱/无权限）下直接失败。`svg2png.py` 已把 `APPDATA`/`LOCALAPPDATA` 指到 `art_assets/.cache/appdata`，别删这段。
+- **Godot 需要写 `user://`**：受限环境（沙箱/无权限）下直接失败。`svg2png.py` 已把 `APPDATA`/`LOCALAPPDATA` 指到 `assets/.cache/appdata`，别删这段。
 - **输出路径必须绝对**：给 Godot 传相对路径，它按 `res://` 解析，结果 `save_png` 失败（`SAVE_FAIL`）。脚本已 `abspath`。
 - **`_smoothstep` 这类边沿函数**：反向渐变（edge1 < edge0）时别对分母取 `max(den, 1e-6)`，符号会翻，整张图变全透明。这个坑已经踩过一次。
 - **矩形素材别用径向遮罩**：卡面/按钮是方的，径向淡出会把四角啃掉一块，用方形边距淡出。
@@ -119,7 +121,7 @@ python tools/fx/gen_fx.py --list
 ## 硬规则
 
 - 不覆盖用户手画的插画和已有素材；新增就新增。
-- 不改 `art_assets/pixel/` 下的像素描点流程。
+- 不改 `assets/pixel/ui_kit/` 的 preset 与 `assets/ui/pixel_kit/` 的成品（要改走 `tools/art/pixel_ui.py`）。
 - 不 commit / 不 push，除非用户明确说。
 - 成品必须能由 SVG 或 preset 重建；手改过的 png 不接受。
 - 只做素材，不做动效编排（Tween / AnimationPlayer 写在场景里，不在这里生成）。
@@ -128,5 +130,5 @@ python tools/fx/gen_fx.py --list
 
 - `tools/fx/gen_fx.py` —— 事实源：帧生成器 + 参数白名单
 - `tools/art/svg2png.py` —— SVG 栅格化（Godot headless 封装）
-- `art_assets/svg/example/` —— 三个示例 SVG，可直接对着改
+- `assets/svg/example/` —— 三个示例 SVG（cardback / coin / potion），可直接对着改
 - `.dsh/skills/sfx-generation/SKILL.md` —— 音频那条链路，思路同源但工具无关

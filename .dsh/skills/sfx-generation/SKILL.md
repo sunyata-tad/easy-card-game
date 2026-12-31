@@ -5,6 +5,8 @@ description: 给卡牌项目做音频：用 numpy 合成器 + preset JSON 生成
 
 # sfx-generation — 音效生成
 
+> 最后核对：2026-12-31（preset 已并入 `assets/sfx/`，`tools/` 已随 D-014 入 git；成品目录当前不存在）
+
 ## 一句话
 
 生成的是参数（preset JSON），成品由 `tools/sfx/gen_sfx.py` 编译成 wav。改一个数字重跑，全程可 diff、可回退；不接受“AI 直接吐成品音频”这条路。
@@ -24,15 +26,15 @@ description: 给卡牌项目做音频：用 numpy 合成器 + preset JSON 生成
 ## 落点
 
 ```
-tools/sfx/gen_sfx.py                  生成器（numpy + 标准库，零第三方依赖）· 不入 git
-art_assets/sfx/presets/*.json         一个音效一个文件 · 进 git（这是素材的源码）
-art_assets/sfx/reel.wav               试听带（--reel 产出，给人听的，不进游戏）
-assets/audio/sfx/sfx_<name>_<nn>.wav  成品，进游戏
+tools/sfx/gen_sfx.py                  生成器（numpy + 标准库，零第三方依赖）· 进 git
+assets/sfx/presets/*.json             一个音效一个文件 · 进 git（这是素材的源码）
+assets/sfx/reel.wav                   试听带（--reel 产出，给人听的，不进游戏；.gitignore 排除）
+assets/audio/sfx/sfx_<name>_<nn>.wav  成品默认输出目录（脚本 DEFAULT_OUT；当前未生成，游戏内无引用）
 ```
 
-工具目录被 `.gitignore` 的白名单挡在外面，刻意不入库：脚本通用、可以整目录拷到别的项目。**preset 必须入库**——它是这批 wav 的源码，工具丢了还能重写一个，参数丢了素材就真没了。
+工具已随 D-014（2026-12-31）入 git（早期曾刻意不入库），脚本仍通用、可以整目录拷到别的项目。**preset 必须入库**——它是这批 wav 的源码，工具丢了还能重写一个，参数丢了素材就真没了。
 
-脚本按自身位置推算项目根，preset 默认在 `art_assets/sfx/presets`，用 `--presets` 可以指到别处。
+脚本按自身位置推算项目根，preset 默认在 `assets/sfx/presets`，用 `--presets` 可以指到别处。
 
 ## 常用命令
 
@@ -44,7 +46,7 @@ python tools/sfx/gen_sfx.py
 python tools/sfx/gen_sfx.py --only draw --seeds 5
 
 # 出一条试听带给人听
-python tools/sfx/gen_sfx.py --reel art_assets/sfx/reel.wav
+python tools/sfx/gen_sfx.py --reel assets/sfx/reel.wav
 
 # 看有哪些 preset，不生成
 python tools/sfx/gen_sfx.py --list
@@ -76,7 +78,7 @@ python tools/sfx/gen_sfx.py --list
 
 ## 接进 Godot
 
-- wav 放 `assets/audio/sfx/`，Godot 自动导入，默认设置就行；短音效保持 PCM，别开 vorbis（小文件压不出收益还有解码延迟）。
+- 成品默认输出到脚本 `DEFAULT_OUT`（当前项目里没有该目录/产物，也没有场景引用；要接入时再跑生成器），Godot 自动导入，默认设置就行；短音效保持 PCM，别开 vorbis（小文件压不出收益还有解码延迟）。
 - **变体随机播**：用 `AudioStreamRandomizer`，把同名 3 个 seed 拖进 stream 池，设 `random_pitch` / `random_volume`（Pitch 1.0 ± 0.1、Volume 0±3dB 起步）。这一步比在代码里写随机自然，也不用写代码。
 - 短音效别挂长混响尾巴：尾巴超过 300ms，快节奏战斗里几个音会糊成一片。
 
@@ -125,4 +127,4 @@ python tools/sfx/gen_sfx.py --list
 ## 相关
 
 - `tools/sfx/gen_sfx.py` —— 事实源：合成器实现 + 参数白名单 + 输出规范
-- `art_assets/sfx/presets/` —— 现有 5 个 preset 可直接对照
+- `assets/sfx/presets/` —— 现有 5 个 preset 可直接对照

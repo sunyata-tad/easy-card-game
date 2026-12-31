@@ -39,7 +39,7 @@ description: 实现角色。按设计和规范落地 GDScript/场景/数据，�
 
 ## 实现检查点
 
-- 伤害/护甲/治疗走 `deal_damage` / `gain_block` / 管线。
+- 伤害/护甲/治疗走 `resolve_effects()` 与注册的效果：伤害经 `compute_attack_damage()` → `apply_attack_damage()`，护甲/治疗走 `gain_block()` / `heal()`。
 - 钩子：定义、触发、注册、注销。
 - 信号：参数/连接。
 - 数据：schema/引用/孤儿 id。
