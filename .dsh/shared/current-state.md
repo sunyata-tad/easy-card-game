@@ -1,7 +1,7 @@
 # 当前状态（Current State）
 
 > 最后更新：2026-12-31（源码与离线模拟 + 晚间本机 Godot 4.7.1 实机验收，见 §2.13 末条）。本轮看 §2.13；§2.1–2.12 为原环境的历史记录，包括当时的路径、行号、WIP、门禁和截图，不代表这次检出。
-> 实机验收：2026-12-31 晚 · 本机 Godot 4.7.1 · `84da2909` + 黄金基线更新 —— 门禁 238/238 PASS、一致性 steps=8 PASS、数据校验 PASS、规范自检 23/0（见 §2.13 末条）。
+> 实机验收：2026-12-31 晚 · 本机 Godot 4.7.1 · `84da2909` + 黄金基线更新 —— P0-1 补充内存用例后门禁 400/400 PASS（`run_gate.ps1 -Golden compare`，两次运行逐条断言哈希一致；`error_probe` 4/0）、一致性 steps=8 PASS、数据校验 PASS、规范自检 23/0（见 §2.13 末条）。
 > 本轮工作区：`main`，`HEAD` 与 `origin/main` 同为 `7ba14b305e78ecd9aff44002dfd4ed3f0acfe368`（`84da2909` 重构 + 黄金基线更新为 5 回合），开工 `git status --porcelain` 为空（工作区干净）。
 > 注意：2026-12-31 起开发资料（`.dsh/skills`、`.dsh/shared`、`AGENTS.md`、`test_scene/`、`tools/` 等）已纳入版本库，改动会出现在 git status；`.dsh/work/` 任务产物仍默认忽略
 > 规则：**先核对，再相信。** 本文件的每条"事实"都应能追溯到代码/命令；不确定的放"待验证"。
@@ -258,12 +258,14 @@ Godot 4.7 卡牌游戏。先按 [任务导航](../../doc/README.md) 找玩法依
 - 会话证据 `files/engine-check.cjs`（非项目依赖）：Node 读取并转换选定函数体，集合、信号、引擎对象等用替身。原 21 组模拟含中途扣费失败回滚、新注册键和变参、双方意图、嵌套补刀与最后一敌；模板与时点复核增补 4 组（单张/拼点各测延迟命中、显式暂停恢复），共 25 组符合断言。**不是 Godot 实测**，不证明 GDScript 可编译、协程、UI 或随机序列。项目回归用例见 `scripts/test/battle_request_cases.gd` 和 `action_consistency.gd`。
 - 黄金差异反例：假定旧首轮仍是「攻守兼备」对两张「斩击」，按真实目标，第一张互指只落 5 点差值，另一张被护甲挡住。离线枚举 18 种降序玩家槽速与敌速组合，都是玩家 45 / 哥布林 12；旧记录为 40 / 2。没有重放种子，没有改黄金文件或比较函数。
 - **本机实跑验收（2026-12-31 晚，Godot 4.7.1，HEAD `84da2909`）**：`run_gate.ps1 -Golden compare` 初跑 237 pass / 1 fail（仅旧黄金 2 回合 vs 实跑 5 回合）；在重构前 `9e0261bf` 上同一门禁 21/21 PASS、为旧 2 回合。逐回合核对新版规则并确认无误后，用 `-Golden write` 更新 `scripts/test/golden/battle_baseline.json` 为 5 回合，复跑 `pass=238 fail=0 result=PASS`。`-Case error_probe -Golden off` 4/4 PASS；`action_consistency.tscn` PASS steps=8；`check_data.ps1` PASS errors=0 warnings=1；`check_norms.ps1` 23/0 warn=1；无头启动 exit 0、无脚本/解析错误。证据：`.dsh/work/T-20261231-pull-test-84da2909/`、`.dsh/work/T-20261231-golden-update/`。
+- **2026-12-31 晚 P0-1 补充内存门禁**：新增 [`scripts/test/battle_coverage_cases.gd`](../../scripts/test/battle_coverage_cases.gd)（`gate_battle.gd` 的 `all` / `battle_requests` 路径接入，固定 `seed=20261124` 门禁、覆盖用例内部夹具 `seed=20261231`）：多敌人（>=2 敌同时亮意图、按完整数组索引含已死占位选目标、击杀一个后剩余继续、最终胜利只发一次 `battle_ended`）、DEFEAT（0 血、恰一次 `battle_ended(false)`、无胜利奖励）、牌组耗尽（空牌组/单张牌组按现有 `CardSystem` 抽牌行为）、被动 `guard_plus`（格挡 5→6）与 `terminal_cycle`（觉醒负血、全体伤害转移、抽到 10 手牌、牌空觉醒死亡、胜利回 50%）、时点补漏（当前时点即场一次、`play.post` 跨回合不重放）、隔离存档失败路径（写失败 `false`、无档/坏档 `{}`，仅 OS 临时目录）。`run_gate.ps1 -Golden compare` → `[gate] SUMMARY pass=400 fail=0 result=PASS seed=20261124`（两次运行 `[case]` 行 sha256 一致）；`-Case error_probe -Golden off` → `pass=4 fail=0 result=PASS`。证据：`.dsh/work/T-20261231-followup/gate/`、报告 `.dsh/work/T-20261231-followup/gate-report.md`。
 
 ## 3. 待验证（不要当事实用）
 
-- 2026-12-31 晚已实机验证：脚本编译/加载、门禁（含新内存用例，黄金已更新）、错误检测器、UI 与 act 一致性、数据校验、规范自检（见 §2.13 末条）。**仍未实拍/覆盖**：窗口交互与动画、逆流两步真实选择、真实钩子嵌套与多敌人/失败/耗尽流程、被动生效与存档往返。
+- 2026-12-31 晚已实机验证：脚本编译/加载、门禁（含新内存用例，黄金已更新）、错误检测器、UI 与 act 一致性、数据校验、规范自检（见 §2.13 末条）。**仍未实拍/覆盖**：窗口交互与动画、逆流两步真实 UI 选择、真实 `user://` 存档往返、多敌人长局与全流程；多敌人短局/失败/耗尽/被动只做了内存门禁用例（见下条）。
+- 2026-12-31 晚 P0-1 补充内存门禁（覆盖用例见 §2.13 末条）：多敌人、DEFEAT、牌组耗尽、`guard_plus` / `terminal_cycle` 被动五个钩子、时点补漏、隔离存档失败路径均进入 `battle_requests`；门禁 `pass=400 fail=0 result=PASS seed=20261124`（+162 条断言），`error_probe` 4/0。真实 `user://` 存档未触碰；同归于尽仅做不入门的现状探针（`.dsh/work/T-20261231-followup/probe/`），未写胜负断言。证据：`.dsh/work/T-20261231-followup/gate/`。
 - 主菜单 → 地图 → 战斗 → 结算**已用 driver 人工跑通一次（2026-11-25），但没进门禁**；换 seed/新地图仍要人跑。
-- `DEFEAT` / 多敌人 / 牌组耗尽 的完整流程未用驱动验证。
+- `DEFEAT` / 多敌人 / 牌组耗尽 已由内存门禁短局覆盖（见上条）；完整玩家流程仍未用驱动验证。
 - 结算页 `退出` 按钮实测停在原页（疑似无效），未单独排查。
 - `gdmcp` 的写操作（`scenes open/save`、`nodes set`、`project settings` 写）与 GUI / runtime 截图未验证；已验的读操作见 [doc/godot-mcp.md](../../doc/godot-mcp.md)。
 - 旧文档里的 BUG-3/4/5（地图总览拖动/缩放/自动缩放）现在是否仍存在。
@@ -273,7 +275,7 @@ Godot 4.7 卡牌游戏。先按 [任务导航](../../doc/README.md) 找玩法依
 - 工作流升级（Copilot 式：任务单 + 每任务 worktree + diff 审阅）**待实施**，等 DSH 0.2.3 后；见 `decisions.md` D-013。当前仍走 QQ 轮次 + 项目会话。
 - 结算时长（对拼 ≈1.11s / 单张 ≈1.40s）是文档口径，2026-12-05 记的；**2026-12-06 这一轮没重新实测**，改演出或改数值后要重测。
 - `unique` 稀有度：五档映射 2026-12-06 已修（见 §2.8 ④），但 `data/cards/` 里仍然**没有** `unique` 卡 → 只验了 `rarity_frame_path()` 的返回值，**真实出牌/牌组界面上显示 unique 框**这条路径还没被跑到。
-- 被动系统**没有进门禁、也没有用例**（`scripts/test/` 里搜不到 `passive` / `guard_plus` / `terminal_cycle`）；2026-12-06 这一轮只做了文档，**没实际跑游戏验证被动生效**。`data/passives/` 目前 2 个，多 hook 组合与存档往返要人跑。
+- 被动已进门禁（2026-12-31，见上条）：`guard_plus` / `terminal_cycle` 两个数据文件经 `PassiveDatabase → _load_player_passives` 真实路径装载并在 `battle_coverage_cases.gd` 断言钩子行为；真实 UI 表演、真实 `user://` 存档往返与多 hook 长局仍要人跑。
 
 ## 4. 入口地图
 

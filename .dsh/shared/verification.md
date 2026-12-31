@@ -143,7 +143,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test\run_gate.ps1 
 
 ## 5. 已知限制
 
-- `all` 运行 `battle_baseline` 和 `battle_requests`；错误探针另跑。前者仍是 6×斩击 vs 哥布林的合成夹具，不是可配置的玩家出战卡组；后者见 [针对性用例](../../scripts/test/battle_request_cases.gd)。不覆盖全流程、多敌人长局或存档往返。
+- `all` 运行 `battle_baseline` 和 `battle_requests`；错误探针另跑。前者仍是 6×斩击 vs 哥布林的合成夹具，不是可配置的玩家出战卡组；后者见 [针对性用例](../../scripts/test/battle_request_cases.gd)；2026-12-31 P0-1 补充的内存用例见 [覆盖用例](../../scripts/test/battle_coverage_cases.gd)（多敌人短局、DEFEAT、牌组耗尽、两个被动、时点补漏、隔离存档失败路径；`-Golden compare` 实跑 `pass=400 fail=0 result=PASS seed=20261124`，`error_probe` 4/0）。仍不覆盖全流程、多敌人长局、窗口交互/动画与真实 `user://` 存档往返；存档用例只在 OS 临时目录，用替换 `SAVE_PATH` 重载同一份 `save_manager.gd` 源码，不调用真实存档。同归于尽未裁决，门禁不写胜负断言。
 - `--golden=compare` 仍是默认值。旧 2 回合基线来自旧驱动（直接传出牌数组，未移出手牌、没有目标骰），已作废；2026-12-31 晚主人确认新版规则无误后，`battle_baseline.json` 已更新为 5 回合（玩家 HP 45→36、哥布林 12→7→2→2→0）。不能用"重录"代替规则核对：要改黄金必须说明规则依据并复跑 compare。
 - `test_scene/` 与开发工具已纳入仓库，手工脚本仍不是门禁；`scripts/test/` 才是。历史检出缺插件的判断不外推到当前版本。
 - gdmcp 依赖编辑器连接；编辑器未开时只能做静态检查 + 上面这条 headless 门禁。

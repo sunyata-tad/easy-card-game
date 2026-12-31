@@ -25,6 +25,7 @@ const GOLDEN_PATH := "res://scripts/test/golden/battle_baseline.json"
 const HarnessAssert := preload("res://scripts/test/harness_assert.gd")
 const LogTail := preload("res://scripts/test/log_tail.gd")
 const BattleRequestCases := preload("res://scripts/test/battle_request_cases.gd")
+const BattleCoverageCases := preload("res://scripts/test/battle_coverage_cases.gd")
 
 const DEFAULT_SEED := 20261124
 ## 硬上限；逐回合关键值由黄金比较报告（2026-12-31 按新版规则更新为 5 回合）。
@@ -81,6 +82,7 @@ func _ready() -> void:
 		if _case in ["all", "battle_requests"]:
 			BattleRules.seed_rng(_seed)
 			BattleRequestCases.new().run(_assert)
+			await BattleCoverageCases.new().run(_assert, _log, self)
 		await _assert_no_engine_errors()
 	_finish()
 
